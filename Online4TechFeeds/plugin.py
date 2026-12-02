@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.16
+Online4Tech Feeds Plugin for Enigma2 v1.0.17
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -588,6 +588,76 @@ def _find_softcam_key_for_clear():
     return "/etc/tuxbox/config/SoftCam.Key"
 
 
+def _pid_is_gone(pid):
+    """True when a pid no longer exists, or is a zombie waiting to
+    be reaped (os.kill(pid, 0) still answers for zombies, so check
+    /proc/<pid>/stat state == 'Z'). Any read error -> gone."""
+    try:
+        with open("/proc/%d/stat" % pid, "r") as f:
+            stat = f.read()
+        rparen = stat.rfind(")")
+        if rparen != -1:
+            fields = stat[rparen + 2:].split()
+            if fields and fields[0] == "Z":
+                return True
+        return False
+    except Exception:
+        return True
+
+
+def _wait_pids_gone(pids, timeout_s):
+    """Poll every 100 ms until every pid in `pids` is gone.
+    Never waits longer than timeout_s (the old fixed sleep).
+    Returns the seconds actually waited."""
+    start = time.time()
+    deadline = start + timeout_s
+    while True:
+        alive = False
+        for pid in pids:
+            if not _pid_is_gone(pid):
+                alive = True
+                break
+        if not alive:
+            return time.time() - start
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return time.time() - start
+        time.sleep(0.1 if remaining > 0.1 else remaining)
+
+
+def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
+    """Poll every 100 ms until some /proc process runs one of
+    `exe_paths` with a comm matching an emu keyword (the relaunched
+    EMU is really up). Never waits longer than timeout_s.
+    Returns the seconds actually waited."""
+    wanted = set(exe_paths)
+    start = time.time()
+    deadline = start + timeout_s
+    while True:
+        try:
+            for proc_dir in glob.glob("/proc/[0-9]*"):
+                try:
+                    exe_real = os.readlink(os.path.join(proc_dir, "exe"))
+                except Exception:
+                    continue
+                if exe_real not in wanted:
+                    continue
+                try:
+                    with open(os.path.join(proc_dir, "comm"), "r") as f:
+                        comm = f.read().strip().lower()
+                except Exception:
+                    continue
+                for kw in emu_keywords:
+                    if kw in comm:
+                        return time.time() - start
+        except Exception:
+            pass
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return time.time() - start
+        time.sleep(0.1 if remaining > 0.1 else remaining)
+
+
 def _restart_emulator_after_clear():
     emu_keywords = ["oscam", "ncam", "cccam", "mgcamd", "gbox",
                     "wicardd", "camd", "emu", "cam"]
@@ -644,7 +714,10 @@ def _restart_emulator_after_clear():
         except:
             pass
 
-    time.sleep(2)
+    # v1.0.17: poll instead of a fixed 2 s sleep — oscam/ncam
+    # usually die in ~100 ms, so the old sleep was pure dead time.
+    # Cap stays 2 s: a stubborn emu waits exactly as before.
+    _wait_pids_gone([info["pid"] for info in found_pids], 2.0)
 
     for info in found_pids:
         try:
@@ -652,9 +725,10 @@ def _restart_emulator_after_clear():
         except:
             pass
 
-    time.sleep(1)
+    _wait_pids_gone([info["pid"] for info in found_pids], 1.0)
 
     restarted = False
+    started_exes = set()
     seen = set()
     for info in found_pids:
         exe = info["exe"]
@@ -688,12 +762,15 @@ def _restart_emulator_after_clear():
                 start_new_session=True,
                 close_fds=True
             )
+            started_exes.add(exe)
             restarted = True
         except:
             pass
 
     if restarted:
-        time.sleep(2)
+        # v1.0.17: poll until the relaunched EMU is really in
+        # /proc instead of a fixed 2 s sleep. Cap stays 2 s.
+        _wait_emu_up(started_exes, emu_keywords, 2.0)
 
     return restarted
 
@@ -1665,7 +1742,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.16"
+    PLUGIN_VERSION = "1.0.17"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
@@ -1942,7 +2019,18 @@ class Online4TechFeedsList(Screen):
         self._update_poll_timer = None
         self._update_check_count = 0
         self._rollback_timer = None
-        self.onLayoutFinish.append(self._check_plugin_update)
+        # v1.0.17: the update check used to run on layoutFinish
+        # (blocking GitHub fetch, up to 5 s) — it delayed the feed
+        # list on every open. Defer it 3 s so the list renders
+        # first; the check is silent and non-essential. The hourly
+        # auto-refresh check and the manual Options check are
+        # unchanged.
+        self._update_check_timer = eTimer()
+        try:
+            self._update_check_timer.timeout.connect(self._check_plugin_update)
+        except Exception:
+            self._update_check_timer.callback.append(self._check_plugin_update)
+        self._update_check_timer.start(3000, True)
 
         # v1.0.6 web player: poll the pending Watch request
         # written by the webserver (/watch?idx=N) and run the
@@ -2497,6 +2585,10 @@ class Online4TechFeedsList(Screen):
         except Exception as e:
             log_debug("fast open favourite err: %s" % str(e))
         try:
+            self._update_check_timer.stop()
+        except Exception:
+            pass
+        try:
             self.close()
         except Exception as e:
             log_debug("fast open close err: %s" % str(e))
@@ -2584,8 +2676,9 @@ class Online4TechFeedsList(Screen):
     # v1.0.14 automatic plugin updates + rollback
     # ========================================================
     def _check_plugin_update(self, force=False):
-        """Check GitHub for a newer plugin version. Called on
-        screen open and once an hour while open (_auto_refresh).
+        """Check GitHub for a newer plugin version. Called 3 s after
+        screen open (v1.0.17: deferred so the feed list renders
+        first) and once an hour while open (_auto_refresh).
         Silent on ANY failure (no internet, timeout, bad content):
         the plugin must never block or show an error just because
         the check failed. `force` (Options menu "Check for Plugin
@@ -2891,6 +2984,10 @@ class Online4TechFeedsList(Screen):
             return None
 
     def cancel(self):
+        try:
+            self._update_check_timer.stop()
+        except Exception:
+            pass
         self.close()
 
 

@@ -26,6 +26,7 @@ import signal
 import binascii
 import subprocess
 import json
+import io
 from array import array
 from datetime import datetime
 from enigma import (
@@ -192,6 +193,86 @@ def _find_softcam_key():
     return "/usr/keys/SoftCam.Key"
 
 
+def _find_all_softcam_keys():
+    """Return ALL existing SoftCam.Key files on the box (one per emu
+    config dir), in the same search order as _find_softcam_key(): the
+    running emu's config dir first (from its .version file), then
+    oscam-emu, oscam-trunk, oscam, ncam, gcam, /etc/tuxbox/config,
+    /etc, /usr/keys, /var/keys. The list is deduplicated (the same
+    file reached via two paths -- e.g. a symlink -- counts once) and
+    contains only paths that EXIST; no new SoftCam.Key files are
+    created. The first entry is the same path _find_softcam_key()
+    returns. NOTE: the search list below must mirror
+    _find_softcam_key() exactly."""
+    paths = [
+        "/etc/tuxbox/config/oscam-emu", "/etc/tuxbox/config/oscam-trunk",
+        "/etc/tuxbox/config/oscam", "/etc/tuxbox/config/ncam",
+        "/etc/tuxbox/config/gcam", "/etc/tuxbox/config",
+        "/etc", "/usr/keys", "/var/keys",
+    ]
+    for version_file, marker in [
+        ("/tmp/.oscam/oscam.version", "configdir:"),
+        ("/tmp/.ncam/ncam.version", "configdir:"),
+        ("/tmp/.gcam/gcam.version", "configdir:"),
+    ]:
+        if os.path.exists(version_file):
+            try:
+                with open(version_file, "r") as f:
+                    data = f.readlines()
+                for line in data:
+                    if marker in line.lower():
+                        cfgdir = line.split(":")[1].strip()
+                        paths.insert(0, cfgdir)
+                        break
+            except:
+                pass
+    found = []
+    seen = set()
+    for path in paths:
+        k = os.path.join(path, "SoftCam.Key")
+        if not os.path.exists(k):
+            continue
+        real = os.path.realpath(k)
+        if real in seen:
+            continue
+        seen.add(real)
+        found.append(k)
+    return found
+
+
+def _append_key_to_all_files(keystr, datastr):
+    """Append a BISS key line to EVERY existing SoftCam.Key file on the
+    box, so whichever emu the user runs finds the key ready. A file
+    that already contains the exact key line is skipped, so a key is
+    never duplicated in any file. Returns (ok, n_present, n_written):
+    ok is True when the key is present in at least one file
+    afterwards; n_present is how many files contain the key;
+    n_written is how many files were appended to by this call. No new
+    SoftCam.Key files are created -- only files found by
+    _find_all_softcam_keys() are touched."""
+    n_present = 0
+    n_written = 0
+    for kp in _find_all_softcam_keys():
+        try:
+            try:
+                with open(kp, "r") as f:
+                    if keystr in f.read():
+                        n_present += 1
+                        continue
+            except Exception:
+                pass
+            if not os.path.exists(kp):
+                continue
+            with open(kp, "a") as f:
+                f.write(datastr)
+            n_present += 1
+            n_written += 1
+        except Exception as e:
+            log_debug("write SoftCam.Key %s err: %s" % (kp, str(e)))
+    log_debug("BISS key in %d SoftCam.Key file(s), %d newly written" % (n_present, n_written))
+    return (n_present > 0), n_present, n_written
+
+
 _crc_table = array("L")
 for _byte in range(256):
     _crc = 0; _b = _byte
@@ -283,10 +364,16 @@ def _save_biss_key_directly(session, softcam_path, cw):
 
         datastr = "\n%s ; Added by Online4Tech Feeds on %s for %s at %s ; Edited by Online4Tech Feeds" % (
             keystr, datetime.now(), name, orb)
-        with open(softcam_path, "a") as f:
-            f.write(datastr)
-        log_debug("BISS key written: %s" % keystr)
-        return True, keystr
+        # v1.0.12: write to ALL SoftCam.Key files (all emus), not just
+        # the primary one -- whichever emu runs finds the key ready.
+        # softcam_path is the primary file; it is always included in
+        # the list _find_all_softcam_keys() returns.
+        ok, _n_present, _n_written = _append_key_to_all_files(keystr, datastr)
+        if ok:
+            log_debug("BISS key written: %s" % keystr)
+            return True, keystr
+        log_debug("BISS key write failed: no SoftCam.Key file accepted it")
+        return False, ""
     except Exception as e:
         log_debug("write err: %s" % str(e))
         return False, ""
@@ -361,72 +448,158 @@ def _save_biss_key_for_ref(session, softcam_path, cw, ref):
             log_debug("_save_biss_key_for_ref: hash is None")
             return False, ""
         keystr = "F %08X 00 %s" % (h, cw)
+        log_debug("pre-zap key: hash=%08X orb=%s softcam=%s" % (h, orb, softcam_path))
         try:
             name = ServiceReference(ref).getServiceName() or "Unknown"
         except:
             name = "Unknown"
-        # Do not duplicate the key.
+        datastr = "\n%s ; Added by Online4Tech Feeds on %s for %s at %s ; Edited by Online4Tech Feeds" % (
+            keystr, datetime.now(), name, orb)
+        # v1.0.12: write to ALL SoftCam.Key files (all emus), not just
+        # the primary one. _append_key_to_all_files skips files that
+        # already contain the key, so this never duplicates a key in
+        # any file. softcam_path is the primary file; it is always
+        # included in the list _find_all_softcam_keys() returns.
+        ok, _n_present, _n_written = _append_key_to_all_files(keystr, datastr)
+        if not ok:
+            log_debug("BISS key write failed (pre-zap): no SoftCam.Key file accepted it")
+            return False, ""
+        log_debug("BISS key written to %d SoftCam.Key file(s) (pre-zap)" % _n_present)
+        # v1.0.11: VERIFY the key line is really in the file before
+        # claiming success — a silent write failure (full disk,
+        # read-only mount) must not be mistaken for a working
+        # pre-zap write. The receiver log then proves which branch
+        # ran (verified pre-zap vs pusher fallback).
         try:
             with open(softcam_path, "r") as f:
                 if keystr in f.read():
-                    log_debug("_save_biss_key_for_ref: key already in SoftCam.Key")
+                    log_debug("BISS key written + VERIFIED (pre-zap): %s" % keystr)
                     return True, keystr
-        except:
-            pass
-        datastr = "\n%s ; Added by Online4Tech Feeds on %s for %s at %s ; Edited by Online4Tech Feeds" % (
-            keystr, datetime.now(), name, orb)
-        with open(softcam_path, "a") as f:
-            f.write(datastr)
-        log_debug("BISS key written (pre-zap): %s" % keystr)
-        return True, keystr
+            log_debug("BISS key write NOT verified in file (pre-zap): %s" % keystr)
+            return False, ""
+        except Exception as e:
+            log_debug("BISS key verify err (pre-zap): %s" % str(e))
+            return False, ""
     except Exception as e:
         log_debug("_save_biss_key_for_ref err: %s" % str(e))
         return False, ""
 
 
+# v1.0.14 disk-full warning (shown once per process).
+_disk_full_warned = False
+
+
+def _show_disk_full_warning(session):
+    """Tell the user the receiver disk is full (ENOSPC), once.
+
+    Fires when a services/favourites write fails with errno 28.
+    The user must free space (recordings, timeshift, picons) —
+    until then nothing can be saved (web player stays empty,
+    bouquet stays empty). Returns True when the box was shown.
+    """
+    global _disk_full_warned
+    if _disk_full_warned:
+        return False
+    _disk_full_warned = True
+    try:
+        log_debug("disk full (ENOSPC): showing warning to user")
+    except Exception:
+        pass
+    try:
+        if session is not None:
+            session.open(MessageBox,
+                "Receiver disk is full!\n\n"
+                "The feed could not be saved (no space left).\n"
+                "Free space on the hard disk — delete recordings,\n"
+                "timeshift files or picons — then scan again.\n\n"
+                "القرص ممتلئ!\n"
+                "لا توجد مساحة لحفظ الفيد. احذف تسجيلات أو ملفات\n"
+                "التايم شيفت أو البيكونات ثم أعد البحث.",
+                MessageBox.TYPE_ERROR, timeout=15)
+            return True
+    except Exception as e:
+        try:
+            log_debug("disk-full warning err: %s" % str(e))
+        except Exception:
+            pass
+    return False
+
+
+def _services_path():
+    """Path of the scanned-services JSON (v1.0.14).
+
+    Uses the shared storage helper (favorites.get_storage_dir):
+    the first candidate that exists, is writable AND has > 1 MB
+    free — so a full /media/hdd (0 bytes free) is skipped for
+    /media/mmcblk1p5, and the plugin, the webserver and the
+    favourites all resolve to the SAME directory. Falls back to
+    the plugin dir when no external storage has space.
+    """
+    try:
+        try:
+            from . import favorites as _o4t_favorites
+        except Exception:
+            import favorites as _o4t_favorites
+        if _o4t_favorites is not None:
+            return _o4t_favorites.storage_path(
+                "Online4TechFeeds_services.json")
+    except Exception:
+        pass
+    try:
+        _d = os.path.dirname(os.path.abspath(__file__))
+    except Exception:
+        _d = "/usr/lib/enigma2/python/Plugins/Extensions/Online4TechFeeds"
+    return os.path.join(_d, "Online4TechFeeds_services.json")
+
+
 def save_service_reference(session, feed, service_ref):
-    SERVICES_PATH = "/media/hdd/Online4TechFeeds_services.json"
-    SERVICES_DIR = "/media/hdd"
-    
+    """Record a scanned feed service (web player + M3U + favourite).
+
+    v1.0.13: the services file is the user's scanned-feeds history —
+    it ACCUMULATES and is never deleted (the old auto-cleanup wiped
+    it). The favourite is recorded even if the services file cannot
+    be written, so a bad /media/hdd can never lose the bouquet.
+    """
     try:
         log_debug("=== save_service_reference START ===")
         log_debug("service_ref: %s" % service_ref)
         log_debug("feed_id: %s" % feed.get("feed_id", ""))
         log_debug("feed name: %s" % feed.get("name", ""))
-        
-        if not os.path.exists(SERVICES_DIR):
+
+        services_path = _services_path()
+        services_dir = os.path.dirname(services_path)
+        if services_dir and not os.path.exists(services_dir):
             try:
-                os.makedirs(SERVICES_DIR)
+                os.makedirs(services_dir)
             except Exception as e:
                 log_debug("mkdir error: %s" % str(e))
-                return False
-        
+
         services = {}
-        if os.path.exists(SERVICES_PATH):
+        if os.path.exists(services_path):
             try:
-                with open(SERVICES_PATH, "r") as f:
+                with io.open(services_path, "r", encoding="utf-8") as f:
                     services = json.load(f)
             except Exception as e:
                 log_debug("JSON read error: %s" % str(e))
                 services = {}
-        
+
         feed_key = feed.get("feed_id", "").strip()
         if not feed_key:
             feed_key = feed.get("name", "").strip()
         if not feed_key:
             feed_key = "feed_%s" % datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         feed_key = feed_key.replace(" ", "_").replace("/", "_")
         feed_key = re.sub(r'[^\w\-]', '_', feed_key)
         feed_key = feed_key[:80]
-        
+
         display_name = feed.get("feed_id", "").strip()
         if not display_name:
             display_name = feed.get("name", "").strip()
-        
+
         if len(display_name) > 100:
             display_name = display_name[:97] + "..."
-        
+
         services[feed_key] = {
             "service_ref": str(service_ref),
             "name": feed.get("name", "Unknown Feed"),
@@ -438,25 +611,144 @@ def save_service_reference(session, feed, service_ref):
             "sr": feed.get("sr", ""),
             "cw": feed.get("cw", ""),
             "feed_id": feed.get("feed_id", ""),
+            # v1.0.13: snapshot picture URL for the web player
+            # ("" when the feed has none — no broken image).
+            "image": feed.get("image", ""),
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }
-        
-        with open(SERVICES_PATH, "w") as f:
-            json.dump(services, f, indent=2, ensure_ascii=False)
-        
-        log_debug("Service saved: %s (total=%d)" % (feed_key, len(services)))
-        return True
-        
+
+        wrote = False
+        try:
+            with io.open(services_path, "w", encoding="utf-8") as f:
+                json.dump(services, f, indent=2, ensure_ascii=False)
+            wrote = True
+        except Exception as e:
+            # v1.0.14: a full disk (ENOSPC, errno 28) must be
+            # VISIBLE to the user, not a silent log line — until
+            # space is freed the web player and the bouquet stay
+            # empty. Other write errors stay log-only.
+            log_debug("services write error: %s (errno=%s)" % (
+                str(e), getattr(e, "errno", None)))
+            try:
+                if isinstance(e, OSError) and e.errno == 28:
+                    _show_disk_full_warning(session)
+            except Exception:
+                pass
+
+        # v1.0.13: favourite is FIRST-CLASS — record it even when
+        # the services file could not be written, so the bouquet
+        # never depends on /media/hdd being healthy.
+        try:
+            try:
+                from . import favorites as _o4t_favorites
+            except Exception:
+                import favorites as _o4t_favorites
+            if _o4t_favorites is not None:
+                _fav_ok = _o4t_favorites.add_favorite(feed, str(service_ref))
+                log_debug("add_favorite result: %s (ref=%s)" % (
+                    _fav_ok, str(service_ref)))
+                try:
+                    if not _fav_ok and _o4t_favorites.last_save_errno() == 28:
+                        _show_disk_full_warning(session)
+                except Exception:
+                    pass
+        except Exception as e:
+            log_debug("add favourite err: %s" % str(e))
+        log_debug("Service saved: %s (total=%d, wrote=%s, path=%s)" % (
+            feed_key, len(services), wrote, services_path))
+        return wrote
+
     except Exception as e:
         log_debug("save_service_reference error: %s" % str(e))
         import traceback
         log_debug(traceback.format_exc())
+        # Even on an unexpected error, still try the favourite so
+        # the bouquet is not lost.
+        try:
+            try:
+                from . import favorites as _o4t_favorites
+            except Exception:
+                import favorites as _o4t_favorites
+            if _o4t_favorites is not None:
+                _o4t_favorites.add_favorite(feed, str(service_ref))
+        except Exception:
+            pass
         return False
 
 
 # ============================================================
 # Restart emulator
 # ============================================================
+def _pid_is_gone(pid):
+    """True when a pid no longer exists, or is a zombie waiting to
+    be reaped (os.kill(pid, 0) still answers for zombies, so check
+    /proc/<pid>/stat state == 'Z'). Any read error -> gone."""
+    try:
+        with open("/proc/%d/stat" % pid, "r") as f:
+            stat = f.read()
+        rparen = stat.rfind(")")
+        if rparen != -1:
+            fields = stat[rparen + 2:].split()
+            if fields and fields[0] == "Z":
+                return True
+        return False
+    except Exception:
+        return True
+
+
+def _wait_pids_gone(pids, timeout_s):
+    """Poll every 100 ms until every pid in `pids` is gone.
+    Never waits longer than timeout_s (the old fixed sleep).
+    Returns the seconds actually waited."""
+    start = time.time()
+    deadline = start + timeout_s
+    while True:
+        alive = False
+        for pid in pids:
+            if not _pid_is_gone(pid):
+                alive = True
+                break
+        if not alive:
+            return time.time() - start
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return time.time() - start
+        time.sleep(0.1 if remaining > 0.1 else remaining)
+
+
+def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
+    """Poll every 100 ms until some /proc process runs one of
+    `exe_paths` with a comm matching an emu keyword (the relaunched
+    EMU is really up). Never waits longer than timeout_s.
+    Returns the seconds actually waited."""
+    wanted = set(exe_paths)
+    start = time.time()
+    deadline = start + timeout_s
+    while True:
+        try:
+            for proc_dir in glob.glob("/proc/[0-9]*"):
+                try:
+                    exe_real = os.readlink(os.path.join(proc_dir, "exe"))
+                except Exception:
+                    continue
+                if exe_real not in wanted:
+                    continue
+                try:
+                    with open(os.path.join(proc_dir, "comm"), "r") as f:
+                        comm = f.read().strip().lower()
+                except Exception:
+                    continue
+                for kw in emu_keywords:
+                    if kw in comm:
+                        return time.time() - start
+        except Exception:
+            pass
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return time.time() - start
+        time.sleep(0.1 if remaining > 0.1 else remaining)
+
+
 def restart_emulator():
     emu_keywords = ["oscam", "ncam", "cccam", "mgcamd", "gbox",
                     "wicardd", "camd", "emu", "cam"]
@@ -514,7 +806,10 @@ def restart_emulator():
         except:
             pass
 
-    time.sleep(2)
+    # v1.0.17: poll instead of a fixed 2 s sleep — the emu
+    # usually dies in ~100 ms. Cap stays 2 s.
+    _elapsed = _wait_pids_gone([info["pid"] for info in found_pids], 2.0)
+    log_debug("restart_emulator: SIGTERM wait %.2fs" % _elapsed)
 
     for info in found_pids:
         try:
@@ -522,9 +817,11 @@ def restart_emulator():
         except:
             pass
 
-    time.sleep(1)
+    _elapsed = _wait_pids_gone([info["pid"] for info in found_pids], 1.0)
+    log_debug("restart_emulator: SIGKILL wait %.2fs" % _elapsed)
 
     restarted = False
+    started_exes = set()
     seen_cmds = set()
     for info in found_pids:
         exe = info["exe"]
@@ -560,12 +857,16 @@ def restart_emulator():
                 close_fds=True
             )
             log_debug("started: %s" % key)
+            started_exes.add(exe)
             restarted = True
         except Exception as e:
             log_debug("Popen err for %s: %s" % (key, str(e)))
 
     if restarted:
-        time.sleep(2)
+        # v1.0.17: poll until the relaunched EMU is really in
+        # /proc instead of a fixed 2 s sleep. Cap stays 2 s.
+        _elapsed = _wait_emu_up(started_exes, emu_keywords, 2.0)
+        log_debug("restart_emulator: emu up wait %.2fs" % _elapsed)
 
     return restarted
 
@@ -688,6 +989,11 @@ class Online4TechFeedsSuccessScreen(Screen):
 # KeyPusher
 # ============================================================
 _pusher = None
+# v1.0.9: single-shot timer that opens the fast-open ServiceScan
+# after stopService() releases the tuner. Module-level so it is
+# not garbage-collected before it fires.
+_fast_open_timer = None
+_fast_open_scan_started = 0
 
 
 class _KeyPusher(object):
@@ -705,6 +1011,13 @@ class _KeyPusher(object):
 
     def start(self):
         self.timer.start(POLL_MS, True)
+
+    def stop(self):
+        """Stop the poll timer (a newer pusher replaces this one)."""
+        try:
+            self.timer.stop()
+        except Exception:
+            pass
 
     def _is_cw_already_saved(self):
         try:
@@ -842,11 +1155,20 @@ class _KeyPusher(object):
             global _restart_timer
             log_debug("=== restart_after_close: START ===")
 
-            # v1.0.6 speed: NO emu restart here. The softcam
-            # re-reads SoftCam.Key on the next ECM request, so a
-            # retune below is enough to start decryption. The full
-            # restart (SIGTERM/SIGKILL + sleeps + emu boot, ~10-20 s)
-            # was the main reason the feed took so long to open.
+            # v1.0.10: restart the emu so it re-reads SoftCam.Key.
+            # The v1.0.6 "retune is enough" assumption was wrong
+            # for Liam's emu — it only picks up a newly written key
+            # after a real restart (on v1.0.9 the feed stayed
+            # encrypted until he restarted the emu by hand). The
+            # pre-zap fast path stays restart-free (key written
+            # BEFORE the zap, emu reads it on first ECM); only this
+            # fallback pusher path restarts. A failed restart is
+            # logged, never fatal — the retune below still runs.
+            try:
+                restarted = restart_emulator()
+                log_debug("restart_after_close: emu restart=%s" % str(restarted))
+            except Exception as e:
+                log_debug("restart_after_close: restart err: %s" % str(e))
 
             try:
                 if hasattr(session, 'nav') and session.nav:
@@ -878,6 +1200,16 @@ class _KeyPusher(object):
 
             log_debug("=== restart_after_close: DONE ===")
 
+        # v1.0.11: in the fast-open flow (wait=False) do NOT show
+        # the 5-second success dialog — it sits on top of the feed
+        # and the user perceives it as "the plugin stayed open".
+        # Run the restart+retune at once so the feed shows
+        # fullscreen immediately. The manual scan flow (wait=True)
+        # keeps the confirmation dialog.
+        if not self.wait:
+            log_debug("fast open: skipping success screen, restart now")
+            restart_after_close()
+            return
         try:
             session.open(Online4TechFeedsSuccessScreen,
                          "Key saved successfully!",
@@ -1054,7 +1386,34 @@ def _build_fast_parm(feed, feid, sat_idx):
     return parm
 
 
-def _first_last_scanned_service():
+def _count_last_scanned():
+    """Number of DVB services in the LastScanned bouquet (v1.0.14
+    fast-open diagnostic). -1 on error. Never raises."""
+    try:
+        from enigma import eServiceCenter
+        ref = eServiceReference('1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "userbouquet.LastScanned.tv" ORDER BY bouquet')
+        center = eServiceCenter.getInstance()
+        lst = center.list(ref)
+        if lst is None:
+            return 0
+        n = 0
+        for _ in range(100):
+            sref = lst.getNext()
+            if sref is None:
+                break
+            if str(sref).startswith("1:0:"):
+                n += 1
+        return n
+    except Exception:
+        return -1
+
+
+def _first_last_scanned_service(feed=None):
+    """First DVB service in the LastScanned bouquet. When the
+    transponder carries several services, prefer the one whose
+    service name contains the feed's id (the feed itself); else
+    take the first. A wrong pick would write the pre-zap key for
+    the wrong service (wrong SID hash), so the pick is logged."""
     try:
         from enigma import eServiceCenter
         ref = eServiceReference('1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "userbouquet.LastScanned.tv" ORDER BY bouquet')
@@ -1062,13 +1421,37 @@ def _first_last_scanned_service():
         lst = center.list(ref)
         if lst is None:
             return None
+        candidates = []
         for _ in range(20):
             sref = lst.getNext()
             if sref is None:
                 break
             if str(sref).startswith("1:0:"):
-                return sref
-        return None
+                candidates.append(sref)
+        if not candidates:
+            return None
+        if len(candidates) == 1:
+            return candidates[0]
+        # Several services on this transponder — prefer the one
+        # whose name matches the feed id.
+        try:
+            fid = ""
+            if feed:
+                fid = str(feed.get("feed_id", "") or "").strip().lower()
+            if fid:
+                from ServiceReference import ServiceReference
+                for sref in candidates:
+                    try:
+                        nm = ServiceReference(sref).getServiceName() or ""
+                    except:
+                        nm = ""
+                    if fid in str(nm).lower():
+                        log_debug("last-scanned: picked %s by name match" % str(sref))
+                        return sref
+        except Exception as e:
+            log_debug("last-scanned name match err: %s" % str(e))
+        log_debug("last-scanned: %d services, taking first" % len(candidates))
+        return candidates[0]
     except Exception as e:
         log_debug("fast open last-scanned err: %s" % str(e))
         return None
@@ -1077,9 +1460,13 @@ def _first_last_scanned_service():
 def open_feed_fast(session, feed, on_zapped=None):
     """One-click feed open: scan the feed transponder, auto-zap to
     the found service and push the CW key. No manual screen."""
+    global _fast_open_timer
     try:
         log_debug("=== FAST OPEN ===")
         log_debug("feed: " + str(feed))
+        # v1.0.14: stop a stale wait-mode pusher from an earlier
+        # GREEN session before scanning (see _stop_pusher).
+        _stop_pusher()
         satpos = _position_to_int(feed.get('position', '0'))
         feid, sat_idx = _get_tuner_for_position(satpos)
         if feid is None:
@@ -1099,14 +1486,29 @@ def open_feed_fast(session, feed, on_zapped=None):
             feid, feed.get('freq', ''), feed.get('sr', '')))
 
         def _scan_done(answer=None):
-            log_debug("fast open scan finished: %s" % str(answer))
+            # v1.0.14 diagnostics: how long the scan ran and how
+            # many services are in LastScanned now. A False after
+            # ~1 s with 0 services = the scan aborted before it
+            # ran (tuner busy / screen cancelled); a False after
+            # several seconds with services present = the scan ran
+            # but the callback still says no.
+            try:
+                _elapsed = time.time() - _fast_open_scan_started
+            except Exception:
+                _elapsed = -1
+            try:
+                _n = _count_last_scanned()
+            except Exception:
+                _n = -1
+            log_debug("fast open scan finished: %s (elapsed=%.1fs, lastscanned=%d)" % (
+                str(answer), _elapsed, _n))
             if answer is not True:
                 session.open(MessageBox,
                     "No service found on this transponder.\n\n"
                     "Try SCAN (green) to check the signal manually.",
                     MessageBox.TYPE_INFO, timeout=8)
                 return
-            first = _first_last_scanned_service()
+            first = _first_last_scanned_service(feed)
             if first is None:
                 session.open(MessageBox,
                     "Scan OK but no service found.",
@@ -1129,6 +1531,8 @@ def open_feed_fast(session, feed, on_zapped=None):
                         key_pre_written = bool(ok)
                         if key_pre_written:
                             log_debug("fast open: key written pre-zap, no restart needed")
+                        else:
+                            log_debug("fast open: pre-zap write FAILED — pusher fallback (emu restart will follow)")
                 except Exception as e:
                     log_debug("fast open pre-zap key err: %s" % str(e))
             try:
@@ -1138,15 +1542,20 @@ def open_feed_fast(session, feed, on_zapped=None):
                 session.open(MessageBox, "Zap failed",
                              MessageBox.TYPE_ERROR, timeout=8)
                 return
+            # v1.0.10: always record the service reference (M3U /
+            # web player) after a successful zap, in BOTH branches.
+            # The web player reads /media/hdd/Online4TechFeeds_services.json;
+            # on v1.0.9 it was only written in the pre-zap branch, so
+            # when the pre-zap write failed the web player showed
+            # "No feeds found" even though the feed was received.
+            try:
+                save_service_reference(session, feed, first.toString())
+            except Exception as e:
+                log_debug("fast open save_service_reference err: %s" % str(e))
             if key_pre_written:
-                # Key is already in SoftCam.Key — record the service
-                # reference (M3U / web player) and show the VLC screen
+                # Key is already in SoftCam.Key — show the VLC screen
                 # for 4:2:2 feeds. No key pusher, no emu restart,
                 # no retune: the feed is already decrypting.
-                try:
-                    save_service_reference(session, feed, first.toString())
-                except Exception as e:
-                    log_debug("fast open save_service_reference err: %s" % str(e))
                 try:
                     if (feed or {}).get("format") == "4:2:2":
                         url = _stream_url_for_service_ref(first.toString())
@@ -1170,11 +1579,50 @@ def open_feed_fast(session, feed, on_zapped=None):
                 except Exception as e:
                     log_debug("fast open on_zapped err: %s" % str(e))
 
-        session.openWithCallback(
-            _scan_done,
-            ServiceScan,
-            [{"transponders": [parm], "feid": feid, "flags": 0}]
-        )
+        # v1.0.9: stop the currently playing service BEFORE opening
+        # the ServiceScan — the scan needs the tuner, and the playing
+        # service still holds it, so the scan stalls at 0% (the same
+        # transponder locks fine in the Signal Finder). stopService()
+        # is asynchronous, so wait 1000 ms before opening the scan
+        # (same pattern as the v1.0.3 fallback-finder fix).
+        try:
+            session.nav.stopService()
+        except Exception as e:
+            log_debug("fast open stopService err: %s" % str(e))
+
+        def _open_scan():
+            # v1.0.14 diagnostics: record when the scan screen
+            # opens and what holds the tuner right now, so a
+            # "scan finished: False" in the next log can be told
+            # apart (scan aborted immediately vs scan ran and
+            # found nothing).
+            global _fast_open_scan_started
+            try:
+                _fast_open_scan_started = time.time()
+            except Exception:
+                _fast_open_scan_started = 0
+            try:
+                _cur = session.nav.getCurrentlyPlayingServiceReference()
+                log_debug("fast open scan opening (current service: %s)" % str(_cur))
+            except Exception:
+                pass
+            session.openWithCallback(
+                _scan_done,
+                ServiceScan,
+                [{"transponders": [parm], "feid": feid, "flags": 0}]
+            )
+
+        try:
+            _fast_open_timer = eTimer()
+        except Exception as e:
+            log_debug("fast open timer err: %s" % str(e))
+            _open_scan()
+            return
+        try:
+            _fast_open_timer.timeout.connect(_open_scan)
+        except:
+            _fast_open_timer.callback.append(_open_scan)
+        _fast_open_timer.start(1000, True)
     except Exception as e:
         import traceback
         log_debug("fast open FATAL: %s" % str(e))
@@ -1182,12 +1630,41 @@ def open_feed_fast(session, feed, on_zapped=None):
         session.open(MessageBox, "Error: %s" % str(e),
                      MessageBox.TYPE_ERROR, timeout=8)
 
+def _stop_pusher():
+    """Stop any live key pusher (v1.0.14).
+
+    A wait-mode pusher from an earlier GREEN/Satfinder session
+    keeps polling after its screen closes; starting a fast-open
+    with it alive lets the OLD feed's pusher fire mid-scan (it
+    writes the old key + restarts the emu if the transponders
+    coincide). The fast-open manages its own key, so the stale
+    pusher is stopped first. No-op when none is alive.
+    """
+    global _pusher
+    try:
+        if _pusher is not None:
+            _pusher.stop()
+            _pusher = None
+    except Exception:
+        pass
+
+
 def push_key_to_keyadder(session, cw, feed=None, wait=False):
     global _pusher
     cw = _clean_cw(cw)
     if not cw:
         log_debug("feed has no valid 16-hex key, nothing to push")
         return
+    # v1.0.13: cancel any previous pusher first. A stale pusher
+    # from an earlier Satfinder/Manual Scan session (wait=True)
+    # keeps its timer alive and opens the 5-second success screen
+    # during a later fast-open — that is the "key is being added"
+    # message Liam still saw on v1.0.12.
+    try:
+        if _pusher is not None:
+            _pusher.stop()
+    except Exception:
+        pass
     log_debug("scheduling auto key push: %s" % cw)
     _pusher = _KeyPusher(session, cw, feed, wait=wait)
     _pusher.start()
@@ -1670,6 +2147,192 @@ class Online4TechFeedsFallbackFinder(Screen):
 # written before the scan; the wait-mode pusher is the correct way to
 # have it ready the moment the feed is reached.)
 # Returns True if the native screen was opened, False otherwise.
+def _open_satfinder(session, feed, feid, sat_idx, freq, sr, pol_int):
+    # v1.0.7 GREEN = the image's own Signal Finder (Satfinder).
+    # Satfinder (Plugins.SystemPlugins.Satfinder.plugin.Satfinder) is
+    # the screen behind Menu > Setup > Tuners, Scanning & Reception >
+    # Signal Finder on OpenATV / EGAMI / OpenPLi — it auto-tunes on
+    # open and shows live SNR/AGC/BER + LOCK, and OK/Green scans the
+    # transponder. It is a subclass of ScanSetup, so the same
+    # createConfig-override pre-fill works as for Manual Scan.
+    # (The OE-Alliance "SignalFinder" plugin is a different, optional
+    # plugin that EGAMI does not ship — it is tried first in
+    # open_signal_finder and falls through to here.)
+    try:
+        from Plugins.SystemPlugins.Satfinder.plugin import Satfinder
+    except ImportError as e:
+        log_debug("Satfinder import error: %s" % str(e))
+        return False
+    try:
+        SP = eDVBFrontendParametersSatellite
+        NO_STREAM = getattr(SP, 'No_Stream_Id_Filter', 0xFFFFFFFF)
+        NO_T2MI = getattr(SP, 'No_T2MI_PLP_Id', 0xFFFFFFFF)
+        T2MI_DEFAULT_PID = getattr(SP, 'T2MI_Default_Pid', 0x1FFF)
+        PLS_DEFAULT_GOLD = getattr(SP, 'PLS_Default_Gold_Code', 0)
+        PLS_GOLD = getattr(SP, 'PLS_Gold', 0)
+
+        # Orbital position of the feed's satellite (ConfigSatlist values
+        # are orbital positions, not indexes).
+        orbpos = None
+        try:
+            sat_list = nimmanager.getSatListForNim(feid)
+            if sat_idx is not None and 0 <= sat_idx < len(sat_list):
+                orbpos = sat_list[sat_idx][0]
+        except:
+            orbpos = None
+        log_debug("Satfinder: feid=%d sat_idx=%s orbpos=%s freq=%d sr=%d pol=%d" % (
+            feid, str(sat_idx), str(orbpos), freq, sr, pol_int))
+
+        # Arm the key pusher FIRST (wait mode): it writes the CW key
+        # once the user scans and zaps to the feed.
+        cw = feed.get('cw', '')
+        if cw:
+            push_key_to_keyadder(session, cw, feed, wait=True)
+
+        # Same first-paint pattern as the native ScanSetup subclass:
+        # the feed values are injected by overriding createConfig(),
+        # NOT after the screen is shown. ScanSetup.__init__ calls
+        # self.createConfig() and then createSetup(), so the list is
+        # built with the feed values from the very first paint.
+        # Satfinder.__init__ then appends prepareFrontend to onShow,
+        # which opens the frontend and retunes to the feed's
+        # transponder — live SNR/AGC/BER + LOCK from the first frame.
+        class Online4TechFeedsSatfinder(Satfinder):
+            def __init__(self, session):
+                # Feed values must be set BEFORE Satfinder.__init__,
+                # because it calls ScanSetup.__init__ -> self.createConfig().
+                self.online4techfeeds_feed = feed
+                self.online4techfeeds_feid = feid
+                self.online4techfeeds_sat_idx = sat_idx
+                self.online4techfeeds_orbpos = orbpos
+                self.online4techfeeds_freq = freq
+                self.online4techfeeds_sr = sr
+                self.online4techfeeds_pol = pol_int
+                Satfinder.__init__(self, session)
+                # v1.0.6 black-screen fix (same as ScanSetup): Screen.__init__
+                # sets skinName to the subclass name
+                # ("Online4TechFeedsSatfinder"), which has NO skin
+                # entry, so the screen would render empty/black.
+                # Force the parent skin name so the image's own
+                # Satfinder skin (with its signal bars) is used.
+                self.skinName = "Satfinder"
+                # Belt-and-braces: retune once laid out (live signal
+                # bars) and force the config list to repaint.
+                self.onLayoutFinish.append(self._online4techfeeds_retune)
+
+            def _online4techfeeds_retune(self):
+                # v1.0.14: the parent Satfinder only sets self.tuner
+                # when the frontend is prepared (onShow
+                # prepareFrontend) — at layout time it does not exist
+                # yet, so an unguarded retune() always raised
+                # AttributeError (log noise; the parent's own onShow
+                # retune is what actually tunes the frontend).
+                # Retune only when the tuner is already prepared.
+                try:
+                    if getattr(self, "tuner", None) is not None:
+                        self.retune()
+                except Exception as e:
+                    log_debug("Satfinder retune err: %s" % str(e))
+                try:
+                    self["config"].setList(self.list)
+                except Exception as e:
+                    log_debug("Satfinder list refresh err: %s" % str(e))
+
+            def createConfig(self, *args, **kwargs):
+                # Satfinder.createConfig() calls ScanSetup.createConfig()
+                # (builds all config objects) and adds the retune
+                # notifiers; then we set the feed values, so the
+                # createSetup() that ScanSetup.__init__ runs next builds
+                # the list with the feed's transponder already in place.
+                # (Satfinder.createConfig takes no args — do not forward
+                # the *args/**kwargs; the oe-alliance frontendData variant
+                # only applies to ScanSetup itself.)
+                Satfinder.createConfig(self)
+                try:
+                    feid = self.online4techfeeds_feid
+                    # Tuner
+                    try:
+                        if hasattr(self, 'scan_nims') and self.scan_nims:
+                            self.scan_nims.value = str(feid)
+                    except:
+                        pass
+                    # Single transponder scan
+                    try:
+                        if hasattr(self, 'scan_type') and self.scan_type:
+                            self.scan_type.value = "single_transponder"
+                    except:
+                        pass
+                    # Satellite (value = orbital position, not index)
+                    try:
+                        orbpos = self.online4techfeeds_orbpos
+                        if orbpos is not None and hasattr(self, 'scan_satselection'):
+                            if feid < len(self.scan_satselection) and self.scan_satselection[feid] is not None:
+                                self.scan_satselection[feid].value = orbpos
+                    except:
+                        pass
+                    # Transponder
+                    if hasattr(self, 'scan_sat'):
+                        ss = self.scan_sat
+                        try: ss.frequency.value = self.online4techfeeds_freq
+                        except: pass
+                        try: ss.symbolrate.value = self.online4techfeeds_sr
+                        except: pass
+                        try: ss.polarization.value = self.online4techfeeds_pol
+                        except: pass
+                        try: ss.system.value = SP.System_DVB_S2
+                        except: pass
+                        try: ss.modulation.value = SP.Modulation_8PSK
+                        except: pass
+                        try: ss.fec_s2.value = SP.FEC_Auto
+                        except: pass
+                        try: ss.inversion.value = SP.Inversion_Unknown
+                        except: pass
+                        try:
+                            if hasattr(SP, 'RollOff_alpha_0_35'):
+                                ss.rolloff.value = SP.RollOff_alpha_0_35
+                        except: pass
+                        try:
+                            if hasattr(SP, 'Pilot_Unknown'):
+                                ss.pilot.value = SP.Pilot_Unknown
+                            elif hasattr(SP, 'Pilot_Auto'):
+                                ss.pilot.value = SP.Pilot_Auto
+                        except: pass
+                        try:
+                            if hasattr(ss, 'is_id_bool'):
+                                ss.is_id_bool.value = False
+                            if hasattr(ss, 'is_id'):
+                                ss.is_id.value = NO_STREAM
+                        except: pass
+                        try:
+                            if hasattr(ss, 'pls_mode'):
+                                ss.pls_mode.value = PLS_GOLD
+                            if hasattr(ss, 'pls_code'):
+                                ss.pls_code.value = PLS_DEFAULT_GOLD
+                        except: pass
+                        try:
+                            if hasattr(ss, 't2mi_plp_id_bool'):
+                                ss.t2mi_plp_id_bool.value = False
+                            if hasattr(ss, 't2mi_plp_id'):
+                                ss.t2mi_plp_id.value = NO_T2MI
+                            if hasattr(ss, 't2mi_pid'):
+                                ss.t2mi_pid.value = T2MI_DEFAULT_PID
+                        except: pass
+                    log_debug("Satfinder createConfig apply DONE")
+                except Exception as e:
+                    import traceback
+                    log_debug("Satfinder createConfig err: %s" % str(e))
+                    log_debug(traceback.format_exc())
+
+        session.open(Online4TechFeedsSatfinder)
+        log_debug("Satfinder opened")
+        return True
+    except Exception as e:
+        import traceback
+        log_debug("Satfinder error: %s" % str(e))
+        log_debug(traceback.format_exc())
+        return False
+
+
 def _open_native_scan(session, feed, feid, sat_idx, freq, sr, pol_int):
     try:
         from Screens.ScanSetup import ScanSetup
@@ -1738,10 +2401,11 @@ def _open_native_scan(session, feed, feid, sat_idx, freq, sr, pol_int):
                 self.onLayoutFinish.append(self._online4techfeeds_retune)
 
             def _online4techfeeds_retune(self):
-                try:
-                    self.retune()
-                except Exception as e:
-                    log_debug("native ScanSetup retune err: %s" % str(e))
+                # v1.0.14: ScanSetup has NO retune() method (that is
+                # a Satfinder method) — the old call always raised
+                # AttributeError. The screen tunes its own frontend
+                # in createSetup()/onShow, so there is nothing to
+                # retune here; keep only the list repaint.
                 # v1.0.6 belt-and-braces: force the config list to
                 # repaint with the (already built) entries so the
                 # first open is never empty/black.
@@ -1844,6 +2508,27 @@ def _open_native_scan(session, feed, feid, sat_idx, freq, sr, pol_int):
         return False
 
 
+def open_manual_scan(session, feed):
+    # v1.0.7: Manual Scan (ScanSetup) as a secondary option, reached
+    # from the Options menu. GREEN now opens the Signal Finder
+    # (Satfinder); the Manual Scan code is kept, just rebound.
+    try:
+        satpos = _position_to_int(feed.get('position', '0'))
+        feid, sat_idx = _get_tuner_for_position(satpos)
+        if feid is None:
+            session.open(MessageBox,
+                "No DVB-S tuner found!",
+                MessageBox.TYPE_ERROR)
+            return False
+        freq = int(feed.get('freq', 0))
+        sr = int(feed.get('sr', 0))
+        pol_int = _pol_to_int(feed.get('pol', 'H'))
+        return _open_native_scan(session, feed, feid, sat_idx, freq, sr, pol_int)
+    except Exception as e:
+        log_debug("open_manual_scan err: %s" % str(e))
+        return False
+
+
 def open_signal_finder(session, feed):
     global _online4techfeeds_scan_success
     try:
@@ -1875,7 +2560,10 @@ def open_signal_finder(session, feed):
         except ImportError as e:
             log_debug("SignalFinder import error: %s" % str(e))
             # No system SignalFinder (e.g. EGAMI) -> try the image's own
-            # Manual Scan screen first, then the self-contained finder.
+            # Signal Finder (Satfinder) first, then Manual Scan, then
+            # the self-contained finder.
+            if _open_satfinder(session, feed, feid, sat_idx, freq, sr, pol_int):
+                return
             if _open_native_scan(session, feed, feid, sat_idx, freq, sr, pol_int):
                 return
             log_debug("opening self-contained fallback finder")
