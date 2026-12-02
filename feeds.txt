@@ -1,7 +1,9 @@
-70 11778 H 30000 = CA 11 FE D9 0C 02 1A 28 = 1 = Eutelsat 7C ( 7E ) =  = 1 =  =  = 2026-12-02 10:19
-100 12741 V 6666 = EB F8 03 E6 C8 77 C7 06 = BeiN_MK_1 = Eutelsat 10B ( 10E ) =  = BeiN_MK_1 =  =  = 2026-12-02 10:19
-70 11011 V 7200 = AB A7 76 C8 17 17 2A 58 = IMG A EU = Eutelsat 7C ( 7E ) =  = IMG A EU =  =  = 2026-12-02 10:19
-70 12735 V 7200 = 12 3C AA F8 14 22 A3 D9 = ENC-1 = Eutelsat 7C ( 7E ) =  = ENC-1 =  =  = 2026-12-02 10:19
+130 11058 H 7200 = E7 A2 9C 25 5F 4B 81 2B = Biss Feeds With Incomplete Information. Please Request A Mod To Move If Completed. = HotBird 13F/13G ( 13E ) = 4:2:0 = IMG 1 EU =  =  = 2026-12-02 11:29
+70 11778 H 30000 = CA 11 FE D9 0C 02 1A 28 = 1 = Eutelsat 7C ( 7E ) =  = 1 =  =  = 2026-12-02 10:39
+100 12741 V 6666 = EB F8 03 E6 C8 77 C7 06 = BeiN_MK_1 = Eutelsat 10B ( 10E ) =  = BeiN_MK_1 =  =  = 2026-12-02 10:39
+70 11011 V 7200 = AB A7 76 C8 17 17 2A 58 = IMG A EU = Eutelsat 7C ( 7E ) =  = IMG A EU =  =  = 2026-12-02 10:39
+70 12735 V 7200 = 12 3C AA F8 14 22 A3 D9 = ENC-1 = Eutelsat 7C ( 7E ) =  = ENC-1 =  =  = 2026-12-02 10:39
+130 11059 H 7199 = E7 A2 9C 25 5F 4B 81 2B = IMG 1 EU = HotBird 13F/13G ( 13E ) = 4:2:0 = IMG 1 EU =  =  = 2026-12-02 10:19
 160 11190 H 7200 = 07 61 CC 34 78 1F EE 85 = AFC Champions League Elite = Eutelsat 16D ( 16E ) = 4:2:0 = TLCAT-002-02 = Port FC vs Kashima Antlers =  = 2026-12-02 10:15
 1005 3840 H 30000 = 95 B4 B2 FB BB 9B 92 E8 = ⚽️ LaLiga = AsiaSat 5 ( 100.5E ) = 4:2:2 = OVERON 1 = Real Sociedad vs Real Madrid =  = 2026-12-02 10:13
 160 11171 H 7200 = 4B 8B D4 AA B1 12 FC BF = لیگ قهرمانان آسیا/سطح۲ = Eutelsat 16D ( 16E ) = 4:2:0 = Seoul VS Melbourne_M = ⚽️🌟سئول  - ملبورن ویکتوری =  = 2026-12-02 10:12
@@ -58,7 +60,6 @@
 160 11189 H 7200 = E7 B7 FF 9D 9A B1 A8 F3 = AFC Champions League Elite Round 6,Buriram United vs Kyoto Sanga FC = Eutelsat 16D ( 16E ) = 4:2:0 = TLCAT-002-2 = ⚽️ =  = 2026-12-01 11:27
 160 11172 H 7200 = 6C 00 9D 09 9C 8A E1 07 = AFC Champions League Elite = Eutelsat 16D ( 16E ) = 4:2:0 = MYASTRKL-M = ⚽️ =  = 2026-12-01 11:26
 160 11142 H 7200 = 8B F9 87 0B CF 26 77 6C = AFC Champions League Elite = Eutelsat 16D ( 16E ) = 4:2:0 = Fi02_NE2 = ⚽️ =  = 2026-12-01 09:09
-160 11153 H 7200 = 2C 24 BF 0F 91 7A FB 06 = AFC Champions League Elite = Eutelsat 16D ( 16E ) = 4:2:0 = FI03_NE3 = ⚽️ =  = 2026-12-01 09:08
 160 12527 H 7200 = 88 36 16 D4 51 88 B6 8F = Ferari3000 said: = Eutelsat 16D ( 16E ) =  = ITA 491 TP F1D9 MAIN = Provider: LIVESAT =  = 2026-11-29 16:49
 31 10970 H 7500 = 82 29 C6 71 5A D7 DF 10 = Spain, LaLiga - Round 14 = Eutelsat 3.1°E = 4:2:0 = Service-1 = Dep. A Coruna =  = 2026-11-29 16:29
 31 10960 H 7500 = 51 3B 68 F4 8C 30 5E 1A = Spain, LaLiga - Round 14 = Eutelsat 3.1°E = 4:2:0 = BEIN SPORTS = Dep. A Coruna =  = 2026-11-29 16:27
