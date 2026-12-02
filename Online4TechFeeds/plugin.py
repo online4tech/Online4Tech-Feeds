@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.6
+Online4Tech Feeds Plugin for Enigma2 v1.0.16
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -23,11 +23,22 @@ from enigma import getDesktop, eTimer, ePoint, gRGB
 from Tools.Directories import resolveFilename, SCOPE_PLUGINS
 
 import requests
+
+# v1.0.15: verify=False on the GitHub fetches below makes requests
+# emit an InsecureRequestWarning on every call — silence it so the
+# receiver log stays clean.
+try:
+    import urllib3
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+except Exception:
+    pass
 import time
 import os
 import glob
 import signal
 import subprocess
+import shutil
+import threading
 import json
 import re
 from datetime import datetime
@@ -38,7 +49,22 @@ except:
     from urllib.parse import quote
 
 plugin_dir = resolveFilename(SCOPE_PLUGINS, "Extensions/Online4TechFeeds")
-FEEDS_URL = "https://raw.githubusercontent.com/online4tech/online4Tech/main/feeds/feeds.txt"
+# v1.0.16: feeds now come from the Cloudflare Worker (edge, Cairo) instead
+# of GitHub raw — faster for the receiver, and immune to the wrong-clock
+# SSL problem by design (the Worker serves plain feeds.txt). GitHub
+# feeds/feeds.txt stays as the backup source (the bot still pushes there).
+FEEDS_URL = "https://o4t-feeds-api.aryonline66.workers.dev/"
+
+# v1.0.14 automatic plugin updates + rollback.
+# Canonical latest-version source: a plain-text file on GitHub
+# (just the version number, e.g. "1.0.14"). The plugin compares it
+# with PLUGIN_VERSION on open and once an hour while open.
+VERSION_URL = "https://raw.githubusercontent.com/online4tech/online4Tech/main/Online4TechFeeds/version.txt"
+DOWNLOADS_BASE_URL = "https://raw.githubusercontent.com/online4tech/online4Tech/main/downloads"
+UPDATE_CHECK_TIMEOUT = 5
+BACKUP_DIR_NAME = "Online4TechFeeds_backup"
+BACKUP_VERSION_FILE = "version.txt"
+SUPPRESSED_VERSION_FILE = "suppressed_version.txt"
 
 # Clock font shipped inside the plugin (falls back to Regular if missing)
 O4T_CLOCK_FONT = "Regular"
@@ -63,6 +89,15 @@ except ImportError:
     # plain imports with the plugin folder on sys.path.
     import signalfinder
     import webserver
+
+# v1.0.7 favourites (guarded: the list works without it).
+try:
+    from . import favorites
+except Exception:
+    try:
+        import favorites
+    except Exception:
+        favorites = None
 
 from Components.config import config, ConfigSubsection, ConfigInteger, ConfigSelection
 try:
@@ -111,7 +146,17 @@ _restart_timer = None
 
 RESTART_FLAG = "/tmp/online4techfeeds_need_restart"
 
-M3U_DIR = "/media/hdd"
+# v1.0.14: data dir from the shared storage helper (favorites) —
+# first candidate that exists, is writable AND has > 1 MB free.
+# On Liam's receiver /media/hdd is a 64 KB mount with 0 bytes
+# free, so the helper picks /media/mmcblk1p5 (or /media/hdd
+# itself once his bind-mount is in place). M3U, services JSON
+# and the feeds.txt copy all live in this ONE directory, so the
+# plugin, the webserver and the favourites always agree.
+try:
+    M3U_DIR = favorites.get_storage_dir() if favorites is not None else "/media/hdd"
+except Exception:
+    M3U_DIR = "/media/hdd"
 M3U_PREFIX = "Online4TechFeeds_M3U"
 M3U_PATH = os.path.join(M3U_DIR, "Online4TechFeeds_M3U.m3u")
 SERVICES_PATH = os.path.join(M3U_DIR, "Online4TechFeeds_services.json")
@@ -126,6 +171,11 @@ FEEDS_FILE = os.path.join(M3U_DIR, "Online4TechFeeds_feeds.txt")
 WEB_WATCH_FILE = "/tmp/Online4TechFeeds_web_watch.json"
 LAST_M3U_FILE = "/tmp/.online4techfeeds_last_m3u"
 
+# v1.0.7 auto-refresh: re-download feeds.txt every 5 minutes while
+# the plugin is open. 5 minutes matches the feeds bot's publish
+# interval — do not refresh more often (no server hammering).
+AUTO_REFRESH_MS = 300000
+
 AUTO_CLEAN_HOURS = 24
 
 
@@ -133,73 +183,295 @@ AUTO_CLEAN_HOURS = 24
 # Auto-cleanup
 # ============================================================
 def check_and_auto_cleanup():
+    """v1.0.13: NO-OP. The services file is the user's scanned-feeds
+    history (web player + M3U) — it ACCUMULATES and is never deleted.
+    The old behaviour deleted the whole file when its mtime was
+    older than 24h, which wiped previously scanned feeds from the
+    web player every time the list was opened a day later, and
+    contradicted the "accumulate, never delete" promise. Kept as a
+    function so the callers (M3U Manager, feed list) need no change;
+    it always reports "nothing cleaned"."""
+    return False
+
+
+# ============================================================
+# v1.0.14 automatic plugin updates + rollback
+# ============================================================
+def _parse_version(v):
+    """Dotted version string -> list of ints ("1.0.10" -> [1, 0, 10]).
+    Non-numeric parts stop the parse; empty/invalid -> []."""
+    parts = []
     try:
-        if not os.path.exists(SERVICES_PATH):
-            return False
-        
-        try:
-            json_mtime = os.path.getmtime(SERVICES_PATH)
-        except Exception as e:
-            log_debug("auto-cleanup getmtime error: %s" % str(e))
-            return False
-        
-        now = time.time()
-        elapsed_hours = (now - json_mtime) / 3600.0
-        
-        log_debug("=== AUTO-CLEANUP CHECK ===")
-        log_debug("JSON age: %.2f hours (limit: %d hours)" % (elapsed_hours, AUTO_CLEAN_HOURS))
-        
-        if elapsed_hours < AUTO_CLEAN_HOURS:
-            log_debug("JSON is fresh - no cleanup needed")
-            return False
-        
-        log_debug("!!! JSON is OLDER than %d hours -> AUTO CLEANUP !!!" % AUTO_CLEAN_HOURS)
-        
-        feeds_count = 0
-        try:
-            with open(SERVICES_PATH, "r") as f:
-                feeds_count = len(json.load(f))
-        except:
-            pass
-        
-        try:
-            os.remove(SERVICES_PATH)
-            log_debug("AUTO-CLEANED: removed %s (%d feeds)" % (SERVICES_PATH, feeds_count))
-        except Exception as e:
-            log_debug("auto-cleanup remove JSON error: %s" % str(e))
-            return False
-        
-        try:
-            all_files = get_all_m3u_files()
-            deleted_m3u = 0
-            for f in all_files:
-                try:
-                    os.remove(f)
-                    deleted_m3u += 1
-                    log_debug("AUTO-CLEANED: removed %s" % f)
-                except:
-                    pass
-            log_debug("AUTO-CLEANED: %d M3U files removed" % deleted_m3u)
-        except:
-            pass
-        
-        try:
-            if os.path.exists(LAST_M3U_FILE):
-                os.remove(LAST_M3U_FILE)
-        except:
-            pass
-        
-        try:
-            if os.path.exists(M3U_PATH):
-                os.remove(M3U_PATH)
-        except:
-            pass
-        
-        return True
-        
-    except Exception as e:
-        log_debug("check_and_auto_cleanup error: %s" % str(e))
+        for p in str(v).strip().split("."):
+            parts.append(int(p))
+    except (ValueError, AttributeError, TypeError):
+        pass
+    return parts
+
+
+def _is_newer_version(remote, local):
+    """True if dotted version `remote` is strictly newer than `local`.
+    Numeric per-component compare, so 1.0.10 > 1.0.9."""
+    r = _parse_version(remote)
+    l = _parse_version(local)
+    if not r or not l:
         return False
+    n = max(len(r), len(l))
+    r = r + [0] * (n - len(r))
+    l = l + [0] * (n - len(l))
+    return r > l
+
+
+def _fetch_remote_version(timeout=UPDATE_CHECK_TIMEOUT):
+    """Fetch the latest plugin version from GitHub. Returns the
+    version string, or None on ANY failure (no internet, timeout,
+    HTTP error, bad content) — the caller treats None as "no
+    update available" and never shows an error for it."""
+    try:
+        # v1.0.15: verify=False — receiver clocks are often wrong
+        # (transponder time overrides NTP; no RTC), and GitHub's
+        # cert expires Dec 29 2026, so verification fails on a
+        # wrong clock and the check silently returns "no update".
+        # The installer already skips verification
+        # (--no-check-certificate).
+        resp = requests.get(VERSION_URL, timeout=timeout, verify=False)
+        if resp.status_code != 200:
+            return None
+        text = resp.text.strip()
+        if not text:
+            return None
+        v = text.split()[0]
+        if not re.match(r"^\d+(\.\d+)*$", v):
+            return None
+        return v
+    except Exception:
+        return None
+
+
+def _is_dreamos():
+    """DreamOS image? Same test as install-feeds.sh: grep
+    "opendreambox" in /etc/issue, /etc/os-release, /etc/image-version."""
+    try:
+        for path in ("/etc/issue", "/etc/os-release", "/etc/image-version"):
+            try:
+                with open(path, "r", errors="ignore") as f:
+                    if "opendreambox" in f.read().lower():
+                        return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False
+
+
+def _backup_bases():
+    """Candidate base dirs for the plugin backup (v1.0.14):
+    the storage dir first (writable, > 1 MB free), then /tmp.
+    Never /media/hdd blindly — it may be a full 64 KB mount."""
+    _bases = []
+    try:
+        if favorites is not None:
+            _bases.append(favorites.get_storage_dir())
+    except Exception:
+        pass
+    if "/tmp" not in _bases:
+        _bases.append("/tmp")
+    return _bases
+
+
+def _backup_base_dir(create=True):
+    """Directory that holds the plugin backup. Prefers the storage
+    dir (persistent across reboots); falls back to /tmp. NEVER the
+    plugin dir itself — the package install wipes it (prerm
+    `rm -rf` the plugin dir), which would delete the backup too.
+    Returns the dir path, or None when neither location works."""
+    for base in _backup_bases():
+        try:
+            d = os.path.join(base, BACKUP_DIR_NAME)
+            if create and not os.path.isdir(d):
+                os.makedirs(d)
+            if not os.path.isdir(d):
+                continue
+            probe = os.path.join(d, ".writetest")
+            with open(probe, "w") as f:
+                f.write("ok")
+            try:
+                os.remove(probe)
+            except Exception:
+                pass
+            return d
+        except Exception:
+            continue
+    return None
+
+
+def _find_backup_dir():
+    """Existing backup dir (do not create). Storage dir first, then /tmp."""
+    for base in _backup_bases():
+        cand = os.path.join(base, BACKUP_DIR_NAME)
+        try:
+            if os.path.isfile(os.path.join(cand, "plugin.py")):
+                return cand
+        except Exception:
+            continue
+    return None
+
+
+def _backup_plugin(version):
+    """Copy the current plugin dir to the backup location (excluding
+    __pycache__) and record the backed-up version next to it.
+    Returns (True, backup_dir) or (False, error_message)."""
+    bdir = _backup_base_dir(create=True)
+    if not bdir:
+        return False, "No writable backup location (storage or /tmp)"
+    try:
+        if os.path.isdir(bdir):
+            shutil.rmtree(bdir, ignore_errors=True)
+        shutil.copytree(
+            plugin_dir, bdir,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        with open(os.path.join(bdir, BACKUP_VERSION_FILE), "w") as f:
+            f.write(str(version))
+        if not os.path.isfile(os.path.join(bdir, "plugin.py")):
+            return False, "Backup verification failed (plugin.py missing)"
+        log_debug("plugin backup OK: %s (v%s)" % (bdir, version))
+        return True, bdir
+    except Exception as e:
+        log_debug("plugin backup error: %s" % str(e))
+        # v1.0.14: a full disk aborts the update HERE with a clear
+        # message — the update worker never proceeds to install
+        # when the backup failed.
+        if isinstance(e, OSError) and e.errno == 28:
+            return False, ("Disk full — cannot back up the plugin. "
+                           "Free space on the hard disk (recordings, "
+                           "timeshift, picons) and try again.")
+        return False, "Backup failed: %s" % str(e)
+
+
+def _restore_backup():
+    """Restore the backed-up plugin dir over the current one.
+    Returns (True, restored_version) or (False, error_message)."""
+    bdir = _find_backup_dir()
+    if not bdir:
+        return False, "No previous version saved"
+    try:
+        with open(os.path.join(bdir, BACKUP_VERSION_FILE), "r") as f:
+            bver = f.read().strip().split()[0]
+    except Exception:
+        bver = "?"
+    try:
+        shutil.rmtree(plugin_dir, ignore_errors=True)
+        shutil.copytree(
+            bdir, plugin_dir,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if not os.path.isfile(os.path.join(plugin_dir, "plugin.py")):
+            return False, "Restore verification failed (plugin.py missing)"
+        log_debug("plugin rollback OK: restored v%s from %s" % (bver, bdir))
+        return True, bver
+    except Exception as e:
+        log_debug("plugin rollback error: %s" % str(e))
+        return False, "Rollback failed: %s" % str(e)
+
+
+def _suppressed_version_path():
+    """Path of the rollback-suppression file (next to the backup)."""
+    bdir = _find_backup_dir()
+    if bdir:
+        return os.path.join(bdir, SUPPRESSED_VERSION_FILE)
+    return None
+
+
+def _read_suppressed_version():
+    """Version the user rolled back FROM (its update notice is
+    suppressed). "" when nothing is suppressed."""
+    try:
+        p = _suppressed_version_path()
+        if p and os.path.isfile(p):
+            with open(p, "r") as f:
+                return f.read().strip().split()[0]
+    except Exception:
+        pass
+    return ""
+
+
+def _write_suppressed_version(v):
+    try:
+        p = _suppressed_version_path()
+        if not p:
+            bdir = _backup_base_dir(create=True)
+            if not bdir:
+                return False
+            p = os.path.join(bdir, SUPPRESSED_VERSION_FILE)
+        with open(p, "w") as f:
+            f.write(str(v))
+        return True
+    except Exception:
+        return False
+
+
+def _clear_suppressed_version():
+    try:
+        p = _suppressed_version_path()
+        if p and os.path.isfile(p):
+            os.remove(p)
+    except Exception:
+        pass
+
+
+def _download_package(version):
+    """Download the matching package for this image (.deb on
+    DreamOS, .ipk on open-source). Returns (True, path) or
+    (False, error_message)."""
+    dreamos = _is_dreamos()
+    ext = "deb" if dreamos else "ipk"
+    fname = "enigma2-plugin-extensions-online4techfeeds_%s_all.%s" % (version, ext)
+    url = "%s/%s" % (DOWNLOADS_BASE_URL, fname)
+    path = os.path.join("/tmp", fname)
+    try:
+        # v1.0.15: verify=False — see _fetch_remote_version: a wrong
+        # receiver clock breaks SSL verification, so the update
+        # package could never download; the installer already
+        # skips it (--no-check-certificate).
+        resp = requests.get(url, timeout=30, stream=True, verify=False)
+        if resp.status_code != 200:
+            return False, "Download failed: HTTP %s" % resp.status_code
+        with open(path, "wb") as f:
+            for chunk in resp.iter_content(chunk_size=8192):
+                if chunk:
+                    f.write(chunk)
+        size = os.path.getsize(path)
+        if size < 1000:
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+            return False, "Download failed: file too small (%d bytes)" % size
+        log_debug("update download OK: %s (%d bytes)" % (fname, size))
+        return True, path
+    except Exception as e:
+        log_debug("update download error: %s" % str(e))
+        return False, "Download failed: %s" % str(e)
+
+
+def _install_package(path, dreamos):
+    """Install a downloaded package. Returns (True, "") or
+    (False, error_message). Same commands as install-feeds.sh."""
+    try:
+        if dreamos:
+            rc1 = subprocess.call(["dpkg", "-i", path], timeout=120)
+            log_debug("update dpkg -i rc=%s" % rc1)
+            rc = subprocess.call(["apt-get", "install", "-f", "-y"], timeout=180)
+            log_debug("update apt-get install -f rc=%s" % rc)
+        else:
+            rc = subprocess.call(["opkg", "install", "--force-reinstall",
+                                  "--force-overwrite", path], timeout=180)
+            log_debug("update opkg install rc=%s" % rc)
+        if rc != 0:
+            return False, "Install failed (exit code %s)" % rc
+        return True, ""
+    except Exception as e:
+        log_debug("update install error: %s" % str(e))
+        return False, "Install failed: %s" % str(e)
 
 
 # ============================================================
@@ -614,7 +886,7 @@ class Online4TechFeedsContactScreen(Screen):
             "https://t.me/ARomeh",
             "https://t.me/Online4tech",
             "https://t.me/O4TSUPPORT_BOT",
-            "https://raw.githubusercontent.com/online4tech/online4Tech/main/feeds/feeds.txt",
+            "https://o4t-feeds-api.aryonline66.workers.dev/",
             "https://sllr.co/online4tech",
             "https://online4tech.github.io/online4Tech/",
             "https://github.com/online4tech/online4Tech",
@@ -645,7 +917,7 @@ class Online4TechFeedsContactScreen(Screen):
 
         self["feed_label"] = Label("FEEDS & STORE")
         self["feed1_id"] = Label("feeds.txt")
-        self["feed1_url"] = Label("https://raw.githubusercontent.com/online4tech/online4Tech/main/feeds/feeds.txt")
+        self["feed1_url"] = Label("https://o4t-feeds-api.aryonline66.workers.dev/")
         self["feed2_id"] = Label("sllr.co/online4tech")
         self["feed2_url"] = Label("https://sllr.co/online4tech")
 
@@ -952,7 +1224,7 @@ class Online4TechFeedsM3UManager(Screen):
                     age_str = "%.0f min" % (age_hours * 60)
                 else:
                     age_str = "%.1f hours" % age_hours
-                self["age_value"].setText("%s (auto-clean at %dh)" % (age_str, AUTO_CLEAN_HOURS))
+                self["age_value"].setText(age_str)
             else:
                 self["age_value"].setText("-")
             
@@ -1260,7 +1532,7 @@ class Online4TechFeedsM3UManager(Screen):
 
 
 # ============================================================
-# SCREEN 1 - ONLINE4TECHFEEDS LIST v1.0.6
+# SCREEN 1 - ONLINE4TECHFEEDS LIST v1.0.12
 # ============================================================
 # ============================================================
 # Options menu (single screen, panel info inside the same box)
@@ -1393,7 +1665,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.6"
+    PLUGIN_VERSION = "1.0.16"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
@@ -1633,7 +1905,7 @@ class Online4TechFeedsList(Screen):
         self["key_blue"] = Label("Clear")
         self["key_m3u"] = Label("M3U")
 
-        self["nav_help"] = Label("Up/Down: Select  |  OK: Open Feed  |  GREEN: Scan  |  MENU: Options")
+        self["nav_help"] = Label("Up/Down: Select  |  OK: Open Feed  |  GREEN: Signal Finder  |  MENU: Options")
 
         for line in ["preview_border_top", "preview_border_bot", "preview_border_left", "preview_border_right"]:
             self[line] = Label("")
@@ -1644,7 +1916,33 @@ class Online4TechFeedsList(Screen):
         except Exception as e:
             log_debug("auto-cleanup error: %s" % str(e))
 
+        # v1.0.13: re-assert the "Online4Tech Feeds" bouquet on
+        # every open, so a scan/restart that dropped the
+        # bouquets.tv registration cannot hide the favourites.
+        try:
+            if favorites is not None:
+                favorites.rebuild_bouquet()
+        except Exception as e:
+            log_debug("bouquet re-assert err: %s" % str(e))
+
         self.onLayoutFinish.append(self.download_feeds)
+
+        # v1.0.14: log the chosen storage dir at start, so the
+        # next receiver log proves which path was picked.
+        try:
+            log_debug("storage dir: %s (M3U/services/feeds)" % M3U_DIR)
+        except Exception:
+            pass
+
+        # v1.0.14 automatic plugin updates.
+        self._update_offered_version = None
+        self._pending_update_version = None
+        self._update_running = False
+        self._update_result = None
+        self._update_poll_timer = None
+        self._update_check_count = 0
+        self._rollback_timer = None
+        self.onLayoutFinish.append(self._check_plugin_update)
 
         # v1.0.6 web player: poll the pending Watch request
         # written by the webserver (/watch?idx=N) and run the
@@ -1657,12 +1955,40 @@ class Online4TechFeedsList(Screen):
             self._web_watch_timer.callback.append(self._check_web_watch)
         self._web_watch_timer.start(2000, False)
 
+        # v1.0.7 auto-refresh + favourites state.
+        # _o4tfeeds_all = the full downloaded list; allfeeds is the
+        # (possibly favourites-filtered) view the screen shows.
+        self._o4tfeeds_all = []
+        self._o4tfeeds_new_keys = set()
+        self._o4tfeeds_fav_only = False
+        self._o4tfeeds_fav_keys = set()
+        self._o4tfeeds_last_opened_feed = None
+        try:
+            if favorites is not None:
+                self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+        except Exception:
+            pass
+        self._auto_refresh_timer = eTimer()
+        try:
+            self._auto_refresh_timer.timeout.connect(self._auto_refresh)
+        except:
+            self._auto_refresh_timer.callback.append(self._auto_refresh)
+        self._auto_refresh_timer.start(AUTO_REFRESH_MS, False)
+
     def open_menu(self):
         log_debug("=== open_menu (MENU) ===")
         
+        # v1.0.7: favourites filter toggle + Manual Scan (GREEN now
+        # opens the Signal Finder; Manual Scan stays reachable here).
+        fav_label = ("Favourites Only: ON" if self._o4tfeeds_fav_only
+                     else "Favourites Only: OFF")
         menu_list = [
             ("Contact Us", "contact"),
             ("M3U Manager", "m3u"),
+            (fav_label, "fav"),
+            ("Manual Scan", "manual_scan"),
+            ("Check for Plugin Update", "check_update"),
+            ("Rollback to Previous Version", "rollback"),
         ]
         
         self.session.openWithCallback(
@@ -1685,6 +2011,14 @@ class Online4TechFeedsList(Screen):
                 self.session.open(Online4TechFeedsContactScreen)
             elif choice == "m3u":
                 self.m3u_manager()
+            elif choice == "fav":
+                self._toggle_fav_filter()
+            elif choice == "manual_scan":
+                self._open_manual_scan()
+            elif choice == "check_update":
+                self._check_plugin_update(force=True)
+            elif choice == "rollback":
+                self._do_rollback()
         except Exception as e:
             log_debug("_menu_callback error: %s" % str(e))
 
@@ -1697,7 +2031,29 @@ class Online4TechFeedsList(Screen):
             log_debug("=== download_feeds START ===")
             self["label_category"].setText(_("Downloading..."))
 
-            response = requests.get(FEEDS_URL, timeout=15)
+            # v1.0.7: remember the previous list + the selected feed
+            # so a refresh can detect NEW feeds and keep the selection.
+            prev_keys = set()
+            try:
+                for _line in (self._o4tfeeds_all or self.allfeeds or []):
+                    _k = self._feed_key_for_line(_line)
+                    if _k:
+                        prev_keys.add(_k)
+            except Exception:
+                prev_keys = set()
+            prev_sel_key = None
+            try:
+                if self.allfeeds and 0 <= self.current_index < len(self.allfeeds):
+                    prev_sel_key = self._feed_key_for_line(
+                        self.allfeeds[self.current_index])
+            except Exception:
+                prev_sel_key = None
+
+            # v1.0.15: verify=False — see _fetch_remote_version: a
+            # wrong receiver clock breaks SSL verification, which
+            # left the feed list empty ("Downloading..." forever);
+            # the installer already skips it (--no-check-certificate).
+            response = requests.get(FEEDS_URL, timeout=15, verify=False)
             if response.status_code != 200:
                 self["label_category"].setText(_("Error: HTTP %s") % response.status_code)
                 return
@@ -1715,7 +2071,9 @@ class Online4TechFeedsList(Screen):
                 return ""
 
             lines.sort(key=get_datetime_key, reverse=True)
-            self.allfeeds = lines
+            # v1.0.7: keep the full list; allfeeds is the (possibly
+            # favourites-filtered) view the list screen shows.
+            self._o4tfeeds_all = lines
             # Save a copy for the web player (webserver.py reads it so
             # the web /player list matches the on-screen list, same order).
             try:
@@ -1723,20 +2081,204 @@ class Online4TechFeedsList(Screen):
                     f.write("\n".join(lines) + "\n")
             except Exception as exc:
                 log_debug("feeds file save error: %s" % str(exc))
+
+            # v1.0.7 new-feed detection: only when we already had a
+            # list (the first load is not "new" — everything is new).
+            new_keys = set()
+            if prev_keys:
+                try:
+                    for _line in lines:
+                        _k = self._feed_key_for_line(_line)
+                        if _k and _k not in prev_keys:
+                            new_keys.add(_k)
+                except Exception:
+                    new_keys = set()
+            self._o4tfeeds_new_keys = new_keys
+
+            self.allfeeds = self._o4tfeeds_filtered()
+            # Restore the previous selection (by feed key) when the
+            # feed is still in the list; otherwise start at the top.
             self.current_index = 0
             self.page_start = 0
+            if prev_sel_key:
+                try:
+                    for _i, _line in enumerate(self.allfeeds):
+                        if self._feed_key_for_line(_line) == prev_sel_key:
+                            self.current_index = _i
+                            self.page_start = (_i // self.feeds_per_page) * self.feeds_per_page
+                            break
+                except Exception:
+                    pass
             total = len(self.allfeeds)
             self["feed_count"].setText("[%d Feeds]" % total)
-            log_debug("Loaded %d feeds" % total)
+            log_debug("Loaded %d feeds (%d new)" % (total, len(new_keys)))
             self.update_list()
             self.update_details()
+            if new_keys:
+                self._notify_new_feeds(len(new_keys))
+            else:
+                # No new feeds — clear any earlier new-feed banner.
+                try:
+                    self["header_text"].setText("Online4Tech Feed Viewer")
+                except Exception:
+                    pass
 
         except Exception as exc:
             log_debug("download error: %s" % str(exc))
 
+    def _feed_key_for_line(self, line):
+        # v1.0.7: stable feed identity (position+freq+pol+SR+feed_id
+        # or title). Same key as favorites.feed_key_from_line; a local
+        # fallback keeps it working if the favorites module is absent.
+        try:
+            if favorites is not None:
+                return favorites.feed_key_from_line(line)
+        except Exception:
+            pass
+        try:
+            parts = [p.strip() for p in str(line).split("=")]
+            while len(parts) < 6:
+                parts.append("")
+            fp = parts[0].split()
+            if len(fp) < 4:
+                return ""
+            fid = parts[5].strip() if len(parts) > 5 else ""
+            if not fid:
+                fid = parts[4].strip() if len(parts) > 4 else ""
+            if "4:2" in fid or "HD" in fid or "1920" in fid:
+                fid = ""
+            if not fid:
+                fid = parts[2].strip() if len(parts) > 2 else ""
+            return "%s|%s|%s|%s|%s" % (fp[0], fp[1], fp[2], fp[3], fid)
+        except Exception:
+            return ""
+
+    def _o4tfeeds_filtered(self):
+        # v1.0.7: the list the screen shows — all feeds, or only
+        # favourites when the filter is on.
+        try:
+            if self._o4tfeeds_fav_only:
+                return [line for line in (self._o4tfeeds_all or [])
+                        if self._feed_key_for_line(line) in self._o4tfeeds_fav_keys]
+        except Exception:
+            pass
+        return list(self._o4tfeeds_all or [])
+
+    def _toggle_fav_filter(self):
+        # v1.0.7: show only favourites / show all (Options menu).
+        try:
+            self._o4tfeeds_fav_only = not self._o4tfeeds_fav_only
+            if favorites is not None:
+                self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+            self.allfeeds = self._o4tfeeds_filtered()
+            self.current_index = 0
+            self.page_start = 0
+            total = len(self.allfeeds)
+            self["feed_count"].setText("[%d Feeds]" % total)
+            if self._o4tfeeds_fav_only:
+                self["header_text"].setText("Favourites — Online4Tech Feeds")
+            else:
+                self["header_text"].setText("Online4Tech Feed Viewer")
+            self.update_list()
+            self.update_details()
+            log_debug("fav filter: %s (%d feeds)" % (
+                "ON" if self._o4tfeeds_fav_only else "OFF", total))
+        except Exception as e:
+            log_debug("fav filter err: %s" % str(e))
+
+    def _notify_new_feeds(self, count):
+        # v1.0.7: on-screen banner + a popup when this list is the
+        # top screen (never stacks a dialog over another screen).
+        try:
+            self["header_text"].setText("%d فيد جديد" % count)
+        except Exception:
+            pass
+        try:
+            top = None
+            try:
+                top = self.session.current_dialog
+            except Exception:
+                top = None
+            if top is self:
+                self.session.open(
+                    MessageBox,
+                    "وصل %d فيد جديد" % count,
+                    MessageBox.TYPE_INFO, timeout=5)
+        except Exception as e:
+            log_debug("new-feed notify err: %s" % str(e))
+
+    def _auto_refresh(self):
+        # v1.0.7: 5-minute timer — re-download feeds.txt while the
+        # plugin is open. download_feeds() detects new feeds.
+        try:
+            log_debug("auto-refresh (5 min) — re-downloading feeds")
+            self.download_feeds()
+        except Exception as e:
+            log_debug("auto-refresh err: %s" % str(e))
+        # v1.0.14: hourly plugin-update check (every 12th refresh).
+        try:
+            self._update_check_count = getattr(self, "_update_check_count", 0) + 1
+            if self._update_check_count % 12 == 0:
+                self._check_plugin_update()
+        except Exception as e:
+            log_debug("update check err: %s" % str(e))
+
+    def _open_manual_scan(self):
+        # v1.0.7: Manual Scan (ScanSetup) from the Options menu.
+        # GREEN now opens the Signal Finder (Satfinder).
+        try:
+            if not self.allfeeds:
+                return
+            feed = self._parse_current_feed()
+            if not feed:
+                self.session.open(MessageBox, _("Invalid feed data"),
+                                  MessageBox.TYPE_ERROR, timeout=5)
+                return
+            signalfinder.open_manual_scan(self.session, feed)
+        except Exception as e:
+            log_debug("manual scan err: %s" % str(e))
+
+    def _add_current_favorite(self):
+        # v1.0.7: the feed is now playing (fast-open done) — record
+        # it as a favourite. The signalfinder also adds it via
+        # save_service_reference; add_favorite() dedupes, so calling
+        # it twice is harmless.
+        try:
+            feed = getattr(self, "_o4tfeeds_last_opened_feed", None)
+            if not feed or favorites is None:
+                return
+            ref = None
+            try:
+                cur = self.session.nav.getCurrentlyPlayingServiceReference()
+                ref = str(cur) if cur else None
+            except Exception:
+                ref = None
+            # v1.0.13: never record a favourite with an empty service
+            # reference — rebuild_bouquet() skips ref-less entries, so
+            # the bouquet would stay empty. save_service_reference()
+            # already added this feed with the scanned ref.
+            if not ref:
+                return
+            if favorites.add_favorite(feed, ref):
+                log_debug("favourite added (list): %s" % feed.get("feed_id", ""))
+            try:
+                self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+            except Exception:
+                pass
+        except Exception as e:
+            log_debug("add favourite err: %s" % str(e))
+
     def update_list(self):
         if not self.allfeeds:
             return
+
+        # v1.0.7: refresh the favourite keys (a feed may have been
+        # favourited by the scan screen while this list was open).
+        try:
+            if favorites is not None:
+                self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+        except Exception:
+            pass
 
         total = len(self.allfeeds)
         page_num = (self.page_start // self.feeds_per_page) + 1
@@ -1794,6 +2336,21 @@ class Online4TechFeedsList(Screen):
                 # 4:2:2 feeds get an orange tag so the user knows the
                 # picture needs VLC (the receiver cannot decode 4:2:2).
                 type_color = 0xff8800 if feed_type == "4:2:2" else 0xffffff
+                # v1.0.7: mark favourites ("* " + gold) and new feeds
+                # ("NEW " + cyan) in the feed-id column. The "*" is a
+                # star-like mark that the plugin font renders (the ★
+                # glyph is not in Chakra Petch, it would show as a box).
+                _id_color_override = None
+                try:
+                    _fkey = self._feed_key_for_line(line)
+                except Exception:
+                    _fkey = ""
+                if _fkey and _fkey in self._o4tfeeds_fav_keys:
+                    feed_id = "* " + feed_id
+                    _id_color_override = 0xffd700
+                elif _fkey and _fkey in self._o4tfeeds_new_keys:
+                    feed_id = "NEW " + feed_id
+                    _id_color_override = 0x00ffff
                 names = ("num", "sat", "type", "freq", "id")
                 if feed_idx == self.current_index:
                     colors = (0xffff00, 0xa8d0ff, type_color, 0xff8a95, 0x7dffb0)
@@ -1801,6 +2358,9 @@ class Online4TechFeedsList(Screen):
                 else:
                     colors = (0xffff00, 0x4da3ff, type_color, 0xff3b4e, 0x00f07f)
                     num_text = " [%d]" % (feed_idx + 1)
+                # v1.0.7: favourite/new override for the feed-id colour.
+                if _id_color_override is not None:
+                    colors = colors[:4] + (_id_color_override,)
                 texts = (num_text, short_sat, feed_type,
                          "%s %s %s" % (freq, pol, sr), feed_id)
                 for n, col, txt in zip(names, colors, texts):
@@ -1850,6 +2410,17 @@ class Online4TechFeedsList(Screen):
 
         if not sat_label or sat_label == "0":
             sat_label = POSITION_FIX.get(pos, sat_label)
+
+        # v1.0.7: star a favourite (or tag a new feed) in the
+        # details panel too, same marks as the list.
+        try:
+            _fkey = self._feed_key_for_line(line)
+            if _fkey and _fkey in self._o4tfeeds_fav_keys:
+                feed_id = "* " + feed_id
+            elif _fkey and _fkey in self._o4tfeeds_new_keys:
+                feed_id = "NEW " + feed_id
+        except Exception:
+            pass
 
         self["label_category"].setText("# " + title)
         self["label_satellite"].setText(sat_label)
@@ -1913,11 +2484,18 @@ class Online4TechFeedsList(Screen):
             self.session.open(MessageBox, _("Invalid feed data"),
                               MessageBox.TYPE_ERROR, timeout=5)
             return
+        # v1.0.7: remember the feed so _fast_open_done can favourite it.
+        self._o4tfeeds_last_opened_feed = feed
         signalfinder.open_feed_fast(self.session, feed,
                                     on_zapped=self._fast_open_done)
 
     def _fast_open_done(self):
-        # The feed is now playing — close the list so it shows fullscreen.
+        # The feed is now playing — favourite it, then close the list
+        # so it shows fullscreen.
+        try:
+            self._add_current_favorite()
+        except Exception as e:
+            log_debug("fast open favourite err: %s" % str(e))
         try:
             self.close()
         except Exception as e:
@@ -1956,11 +2534,14 @@ class Online4TechFeedsList(Screen):
                 return
         except:
             pass
-        if not self.allfeeds:
+        # v1.0.7: the web player indexes the FULL list, not the
+        # (possibly favourites-filtered) on-screen view.
+        _full = self._o4tfeeds_all or self.allfeeds
+        if not _full:
             # Feeds not loaded yet — keep the file and retry next poll
             # while it is still fresh (the age check above drops it).
             return
-        if idx >= len(self.allfeeds):
+        if idx >= len(_full):
             try:
                 os.remove(WEB_WATCH_FILE)
             except:
@@ -1982,10 +2563,13 @@ class Online4TechFeedsList(Screen):
     def _web_watch_open(self, idx):
         # Run the fast-open for the feed the web player asked for.
         try:
-            feed = self._parse_feed_at(idx)
+            # v1.0.7: parse from the FULL list (the web player index
+            # counts the full list, not the filtered on-screen view).
+            feed = self._parse_feed_at(idx, lines=self._o4tfeeds_all or self.allfeeds)
             if not feed:
                 log_debug("web watch: invalid feed idx %d" % idx)
                 return
+            self._o4tfeeds_last_opened_feed = feed
             log_debug("web watch: opening feed idx %d" % idx)
             signalfinder.open_feed_fast(self.session, feed,
                                         on_zapped=self._fast_open_done)
@@ -1995,6 +2579,212 @@ class Online4TechFeedsList(Screen):
     def update_plugin(self):
         log_debug("Manual feeds update triggered")
         self.refresh()
+
+    # ========================================================
+    # v1.0.14 automatic plugin updates + rollback
+    # ========================================================
+    def _check_plugin_update(self, force=False):
+        """Check GitHub for a newer plugin version. Called on
+        screen open and once an hour while open (_auto_refresh).
+        Silent on ANY failure (no internet, timeout, bad content):
+        the plugin must never block or show an error just because
+        the check failed. `force` (Options menu "Check for Plugin
+        Update") always shows the result, even when nothing is new.
+        """
+        try:
+            remote = _fetch_remote_version()
+        except Exception:
+            remote = None
+        if not remote:
+            if force:
+                self.session.open(
+                    MessageBox,
+                    "Could not check for updates.\n\nCheck your internet connection and try again.",
+                    MessageBox.TYPE_ERROR, timeout=5)
+            else:
+                log_debug("update check: fetch failed (silent)")
+            return
+        try:
+            current = self.PLUGIN_VERSION
+        except Exception:
+            current = "?"
+        if not _is_newer_version(remote, current):
+            if force:
+                self.session.open(
+                    MessageBox,
+                    "You already have the latest version.\n\nInstalled: v%s\nLatest: v%s" % (current, remote),
+                    MessageBox.TYPE_INFO, timeout=5)
+            else:
+                log_debug("update check: no newer version (remote %s, local %s)" % (remote, current))
+            return
+        # Do not re-offer a version the user rolled back from.
+        try:
+            suppressed = _read_suppressed_version()
+        except Exception:
+            suppressed = ""
+        if suppressed and remote == suppressed and not force:
+            log_debug("update check: v%s suppressed (rolled back), not offering" % remote)
+            return
+        if remote == getattr(self, "_update_offered_version", None) and not force:
+            return  # already offered this version in this session
+        self._pending_update_version = remote
+        self._update_offered_version = remote
+        try:
+            self["header_text"].setText("تحديث متوفر: v%s" % remote)
+        except Exception:
+            pass
+        self.session.openWithCallback(
+            self._update_notice_callback,
+            MessageBox,
+            "يتوفر تحديث جديد للبلجن: v%s\nالإصدار الحالي: v%s\n\nتثبيت التحديث الآن؟" % (remote, current),
+            MessageBox.TYPE_YESNO)
+
+    def _update_notice_callback(self, answer):
+        """User answered the update notice (YESNO)."""
+        remote = getattr(self, "_pending_update_version", None)
+        if not answer or not remote:
+            log_debug("update notice: dismissed")
+            return
+        log_debug("update notice: user chose Update to v%s" % remote)
+        self._start_plugin_update(remote)
+
+    def _start_plugin_update(self, remote_version):
+        """Back up, download and install in a worker thread (the UI
+        must not freeze); poll for the result on the main thread."""
+        try:
+            if getattr(self, "_update_running", False):
+                return  # an update is already running
+        except Exception:
+            pass
+        self._update_running = True
+        self._update_result = None
+        try:
+            self.session.open(
+                MessageBox,
+                "جاري تثبيت التحديث v%s ...\n\nمن فضلك لا تقفل البلجن." % remote_version,
+                MessageBox.TYPE_INFO, timeout=5)
+        except Exception:
+            pass
+        try:
+            t = threading.Thread(target=self._update_worker,
+                                 args=(remote_version,), daemon=True)
+            t.start()
+        except Exception as e:
+            self._update_running = False
+            self.session.open(MessageBox, "Update failed: %s" % str(e),
+                              MessageBox.TYPE_ERROR, timeout=8)
+            return
+        try:
+            self._update_poll_timer = eTimer()
+            try:
+                self._update_poll_timer.timeout.connect(self._update_poll)
+            except Exception:
+                self._update_poll_timer.callback.append(self._update_poll)
+            self._update_poll_timer.start(500, False)
+        except Exception as e:
+            log_debug("update poll timer err: %s" % str(e))
+
+    def _update_worker(self, remote_version):
+        """Runs in a thread — file I/O + subprocess only, never
+        touches Enigma2 UI. Sets self._update_result."""
+        try:
+            log_debug("update worker START -> v%s" % remote_version)
+            ok, info = _backup_plugin(self.PLUGIN_VERSION)
+            if not ok:
+                self._update_result = {"ok": False, "msg": info}
+                return
+            log_debug("update worker: backup at %s" % info)
+            ok, info = _download_package(remote_version)
+            if not ok:
+                self._update_result = {"ok": False, "msg": info}
+                return
+            pkg_path = info
+            ok, info = _install_package(pkg_path, _is_dreamos())
+            try:
+                os.remove(pkg_path)
+            except Exception:
+                pass
+            if not ok:
+                self._update_result = {"ok": False, "msg": info}
+                return
+            log_debug("update worker DONE -> v%s" % remote_version)
+            self._update_result = {"ok": True, "msg": "v%s" % remote_version}
+        except Exception as e:
+            log_debug("update worker error: %s" % str(e))
+            try:
+                self._update_result = {"ok": False, "msg": "Update failed: %s" % str(e)}
+            except Exception:
+                pass
+        finally:
+            try:
+                self._update_running = False
+            except Exception:
+                pass
+
+    def _update_poll(self):
+        """Poll the worker result on the main thread."""
+        try:
+            res = getattr(self, "_update_result", None)
+            if res is None:
+                return  # still running — keep polling
+            try:
+                self._update_poll_timer.stop()
+            except Exception:
+                pass
+            if res.get("ok"):
+                try:
+                    _clear_suppressed_version()
+                except Exception:
+                    pass
+                log_debug("update OK -> %s, restarting Enigma2" % res.get("msg", ""))
+                _do_safe_restart(self.session)
+            else:
+                log_debug("update FAILED: %s" % res.get("msg", ""))
+                self.session.open(
+                    MessageBox,
+                    "Update failed:\n%s\n\nThe current version is still running." % res.get("msg", ""),
+                    MessageBox.TYPE_ERROR, timeout=8)
+        except Exception as e:
+            log_debug("update poll err: %s" % str(e))
+
+    def _do_rollback(self):
+        """Restore the backed-up plugin dir, suppress the update
+        notice for the version rolled back FROM, restart Enigma2."""
+        try:
+            current = self.PLUGIN_VERSION
+        except Exception:
+            current = "?"
+        ok, info = _restore_backup()
+        if not ok:
+            self.session.open(
+                MessageBox,
+                "Rollback not available:\n%s" % info,
+                MessageBox.TYPE_INFO, timeout=5)
+            return
+        try:
+            _write_suppressed_version(current)
+        except Exception:
+            pass
+        log_debug("rollback: restored v%s, suppressed v%s" % (info, current))
+        self.session.open(
+            MessageBox,
+            "Rolled back to v%s.\n\nEnigma2 will now restart." % info,
+            MessageBox.TYPE_INFO, timeout=5)
+        try:
+            self._rollback_timer = eTimer()
+            try:
+                self._rollback_timer.timeout.connect(self._rollback_restart)
+            except Exception:
+                self._rollback_timer.callback.append(self._rollback_restart)
+            self._rollback_timer.start(2000, True)
+        except Exception:
+            self._rollback_restart()
+
+    def _rollback_restart(self):
+        try:
+            self.session.open(TryQuitMainloop, 3)
+        except Exception as e:
+            log_debug("rollback restart err: %s" % str(e))
 
     def clear_keys(self):
         msg = (
@@ -2059,12 +2849,17 @@ class Online4TechFeedsList(Screen):
     def _parse_current_feed(self):
         return self._parse_feed_at(self.current_index)
 
-    def _parse_feed_at(self, idx):
+    def _parse_feed_at(self, idx, lines=None):
         try:
-            if idx < 0 or idx >= len(self.allfeeds):
+            # v1.0.7: lines=None uses the on-screen view; the web
+            # player passes the full list explicitly.
+            _lines = lines if lines is not None else self.allfeeds
+            if idx < 0 or idx >= len(_lines):
                 return None
-            line = self.allfeeds[idx]
-            parts = [p.strip() for p in line.split("=")]
+            line = _lines[idx]
+            # v1.0.13: split("=", 9) keeps the 10th field (snapshot
+            # URL) intact even if it ever contained "=".
+            parts = [p.strip() for p in line.split("=", 9)]
             while len(parts) < 9:
                 parts.append("")
             freq_parts = parts[0].split()
@@ -2087,6 +2882,9 @@ class Online4TechFeedsList(Screen):
                 "sat": parts[3] if len(parts) > 3 else "",
                 "feed_id": feed_id,
                 "format": "4:2:2" if "4:2:2" in line else "4:2:0",
+                # v1.0.13: 10th field = live-feed.net snapshot URL
+                # ("" on 9-field lines / feeds without a picture).
+                "image": parts[9].strip() if len(parts) > 9 else "",
             }
         except Exception as e:
             log_debug("parse error: %s" % str(e))

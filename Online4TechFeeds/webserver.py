@@ -40,15 +40,62 @@ except ImportError:
     except ImportError:
         _urlopen = None
 
+# v1.0.15: unverified SSL context for the GitHub fallback fetch
+# below — receiver clocks are often wrong, which breaks cert
+# verification (same reason plugin.py uses verify=False).
+try:
+    import ssl
+    _SSL_NO_VERIFY = ssl._create_unverified_context()
+except Exception:
+    _SSL_NO_VERIFY = None
+
 try:
     import http.client as _http_client
 except ImportError:
     import httplib as _http_client
 
 PORT = 8776
-SERVICES_PATH = "/media/hdd/Online4TechFeeds_services.json"
-FEEDS_PATH = "/media/hdd/Online4TechFeeds_feeds.txt"
-FEEDS_URL = "https://raw.githubusercontent.com/online4tech/online4Tech/main/feeds/feeds.txt"
+
+# v1.0.14: all data files live in the shared storage dir
+# (favorites.get_storage_dir) — the same directory the plugin
+# and the favourites use, so the web player always reads what
+# the plugin wrote. No more hardcoded /media/hdd.
+try:
+    from . import favorites as _o4t_favorites
+except Exception:
+    try:
+        import favorites as _o4t_favorites
+    except Exception:
+        _o4t_favorites = None
+
+
+def _storage_file(filename):
+    try:
+        if _o4t_favorites is not None:
+            return _o4t_favorites.storage_path(filename)
+    except Exception:
+        pass
+    try:
+        _d = os.path.dirname(os.path.abspath(__file__))
+    except Exception:
+        _d = "/usr/lib/enigma2/python/Plugins/Extensions/Online4TechFeeds"
+    return os.path.join(_d, filename)
+
+
+SERVICES_PATH = _storage_file("Online4TechFeeds_services.json")
+FEEDS_PATH = _storage_file("Online4TechFeeds_feeds.txt")
+
+
+def _services_path():
+    """Scanned-services JSON in the storage dir (v1.0.14)."""
+    return SERVICES_PATH
+
+
+def _feeds_path():
+    """Downloaded feeds.txt copy in the storage dir (v1.0.14)."""
+    return FEEDS_PATH
+# v1.0.16: feeds now come from the Cloudflare Worker (edge, Cairo).
+FEEDS_URL = "https://o4t-feeds-api.aryonline66.workers.dev/"
 WATCH_PATH = "/tmp/Online4TechFeeds_web_watch.json"
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MPEGTS_PATH = os.path.join(WEB_DIR, "mpegts.min.js")
@@ -76,13 +123,15 @@ def get_receiver_ip():
 # ============================================================
 # Feeds list (shared format with plugin.py)
 # ============================================================
-# Feed line: 9 "=" separated fields:
+# Feed line: 10 "=" separated fields (v1.0.13; 9-field lines from
+# older files still parse — the 10th field is then ""):
 #   [0] "position freq pol sr"  [1] CW key  [2] title  [3] sat
 #   [4] format (4:2:0 / 4:2:2)  [5] feed_id  ...  [8] datetime
+#   [9] snapshot image URL (live-feed.net) or ""
 
 def parse_feed_line(line, idx=0):
     try:
-        parts = [p.strip() for p in line.split("=")]
+        parts = [p.strip() for p in line.split("=", 9)]
         while len(parts) < 9:
             parts.append("")
         freq_parts = parts[0].split()
@@ -107,6 +156,8 @@ def parse_feed_line(line, idx=0):
             "format": "4:2:2" if "4:2:2" in line else "4:2:0",
             "feed_id": feed_id,
             "datetime": parts[8] if len(parts) > 8 else "",
+            # v1.0.13: 10th field = snapshot URL ("" if none).
+            "image": parts[9].strip() if len(parts) > 9 else "",
         }
     except Exception:
         return None
@@ -123,7 +174,11 @@ def load_feeds():
         log_debug("feeds file read error: %s" % str(e))
     if not lines and _urlopen is not None:
         try:
-            resp = _urlopen(FEEDS_URL, timeout=15)
+            try:
+                resp = _urlopen(FEEDS_URL, timeout=15, context=_SSL_NO_VERIFY)
+            except TypeError:
+                # Old urllib without context support — plain fetch.
+                resp = _urlopen(FEEDS_URL, timeout=15)
             text = resp.read().decode("utf-8", "ignore")
             lines = [l.strip() for l in text.splitlines() if l.strip()]
         except Exception as e:
@@ -137,10 +192,15 @@ def load_feeds():
 
 def load_services():
     try:
-        if os.path.exists(SERVICES_PATH):
-            with open(SERVICES_PATH, "r") as f:
+        if os.path.exists(_services_path()):
+            with open(_services_path(), "r") as f:
                 services = json.load(f)
             if isinstance(services, dict):
+                # v1.0.14: log what the web player actually read,
+                # so an empty player can be told apart (no file /
+                # 0 entries / N entries) from the next log.
+                log_debug("web player: read %d services from %s" % (
+                    len(services), _services_path()))
                 return services
     except Exception as e:
         log_debug("services read error: %s" % str(e))
@@ -179,8 +239,8 @@ def stream_url_for_ref(ref):
 def generate_html():
     ip = get_receiver_ip()
     try:
-        if os.path.exists(SERVICES_PATH):
-            with open(SERVICES_PATH, "r") as f:
+        if os.path.exists(_services_path()):
+            with open(_services_path(), "r") as f:
                 services = json.load(f)
         else:
             services = {}
@@ -241,6 +301,7 @@ def generate_html():
             .btn-vlc-universal:hover { background: #00b85e; }
             
             .no-feeds { text-align: center; color: #ef4444; margin-top: 50px; font-size: 18px; }
+            .snap { width: 100%%; max-height: 180px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
         </style>
     </head>
     <body>
@@ -274,6 +335,8 @@ def generate_html():
             pol = data.get("pol", "")
             sr = data.get("sr", "")
             
+            img = data.get("image", "")
+            img_html = ("<img class='snap' loading='lazy' src='%s' alt=''>" % _html_escape(img)) if img else ""
             m3u_url = "/m3u?id=%s" % quote(key)
             hls_url = "/hls?id=%s" % quote(key)
             raw_stream = "http://%s:8001/%s" % (ip, quote(str(ref), safe=''))
@@ -282,6 +345,7 @@ def generate_html():
             
             html += """
             <div class="card">
+                %s
                 <div class="title">%s</div>
                 <div class="info">Sat: %s | Freq: %s %s %s</div>
                 <div class="btn-group">
@@ -292,7 +356,7 @@ def generate_html():
                     <a href="%s" class="btn btn-vlc-universal">VLC Universal</a>
                 </div>
             </div>
-            """ % (name, sat, freq, pol, sr, m3u_url, quote(name), raw_stream, vlc_ios, hls_url, vlc_url)
+            """ % (img_html, name, sat, freq, pol, sr, m3u_url, quote(name), raw_stream, vlc_ios, hls_url, vlc_url)
             
     html += """
     </div>
@@ -314,7 +378,7 @@ def generate_html():
 def generate_m3u(feed_id):
     ip = get_receiver_ip()
     try:
-        with open(SERVICES_PATH, "r") as f:
+        with open(_services_path(), "r") as f:
             services = json.load(f)
         if feed_id in services:
             data = services[feed_id]
@@ -329,7 +393,7 @@ def generate_m3u(feed_id):
 def generate_hls(feed_id):
     ip = get_receiver_ip()
     try:
-        with open(SERVICES_PATH, "r") as f:
+        with open(_services_path(), "r") as f:
             services = json.load(f)
         if feed_id in services:
             data = services[feed_id]
@@ -363,8 +427,11 @@ def generate_player_html():
             freq_line = _html_escape("%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]))
             fid = _html_escape(feed["feed_id"])
             dt = _html_escape(feed["datetime"])
+            img = feed.get("image", "")
+            img_html = ("<img class='snap' loading='lazy' src='%s' alt=''>"
+                        % _html_escape(img)) if img else ""
             rows += (
-                "<div class='card' id='feed-%d'>"
+                "<div class='card' id='feed-%d'>%s"
                 "<div class='title'>%s</div>"
                 "<div class='info'>%s | %s</div>"
                 "<div class='info'>%s &nbsp; %s</div>"
@@ -374,7 +441,7 @@ def generate_player_html():
                 "</div>"
                 "<div class='feed-status' id='st-%d'></div>"
                 "</div>"
-            ) % (feed["idx"], title, sat, freq_line, fid, dt,
+            ) % (feed["idx"], img_html, title, sat, freq_line, fid, dt,
                  fmt_class, fmt, feed["idx"], feed["idx"])
     tpl = """<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -412,6 +479,7 @@ body { background:#0f172a; color:#fff; font-family:'Outfit',-apple-system,Arial,
 #msg422 { display:none; background:#3a2400; border:1px solid #ff8800; border-radius:10px; padding:14px; font-size:14px; line-height:1.9; margin:10px 0; }
 #msg422 b { color:#ff8800; }
 .feed-status { color:#fbbf24; font-size:13px; margin-top:8px; min-height:18px; }
+.snap { width:100%; max-height:180px; object-fit:cover; border-radius:10px; margin-bottom:10px; display:block; }
 </style>
 </head>
 <body>
