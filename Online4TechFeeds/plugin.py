@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.18
+Online4Tech Feeds Plugin for Enigma2 v1.0.19
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -1751,7 +1751,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.18"
+    PLUGIN_VERSION = "1.0.19"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
@@ -1772,6 +1772,17 @@ class Online4TechFeedsList(Screen):
 
     <!-- Logo & Title Area -->
     <ePixmap name="title_logo" position="340,16" size="320,80" pixmap="''' + plugin_dir + '''/picon/Online4TechFeeds_logo.png" alphatest="on" zPosition="1" />
+
+    <!-- New-feed popup (v1.0.19) — top of screen, 3 s, non-blocking.
+         Enigma2 cannot do a real blur/glow, so the glow is
+         approximated the way the plugin already does it: a bright
+         cyan border around a dark-navy fill (the same border+fill
+         pair as the channels box cb_border/cb_fill and the preview
+         frame). Hidden by default; shown by _show_newfeed_popup(). -->
+    <widget name="newfeed_border" position="678,16" size="500,64" font="Regular;1" transparent="0" backgroundColor="#00d8ff" zPosition="40" />
+    <widget name="newfeed_fill" position="681,19" size="494,58" font="Regular;1" transparent="0" backgroundColor="#0a1228" zPosition="41" />
+    <widget name="newfeed_sat" position="688,19" size="240,58" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#ffffff" halign="right" valign="center" zPosition="42" />
+    <widget name="newfeed_tag" position="936,19" size="230,58" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#00ff88" halign="left" valign="center" zPosition="42" />
 
     <widget name="version_label" position="50,100" size="780,40" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#00ffff" halign="center" valign="center" />
 
@@ -1996,6 +2007,13 @@ class Online4TechFeedsList(Screen):
         for line in ["preview_border_top", "preview_border_bot", "preview_border_left", "preview_border_right"]:
             self[line] = Label("")
 
+        # v1.0.19: new-feed popup widgets (hidden until a new feed
+        # arrives; see _show_newfeed_popup/_hide_newfeed_popup).
+        self["newfeed_border"] = Label("")
+        self["newfeed_fill"] = Label("")
+        self["newfeed_sat"] = Label("")
+        self["newfeed_tag"] = Label("")
+
         try:
             if check_and_auto_cleanup():
                 log_debug("Auto-cleanup done at Online4TechFeedsList open")
@@ -2084,6 +2102,18 @@ class Online4TechFeedsList(Screen):
         except:
             self._auto_refresh_timer.callback.append(self._auto_refresh)
         self._auto_refresh_timer.start(AUTO_REFRESH_MS, False)
+
+        # v1.0.19: new-feed popup — one 3 s toast per refresh for
+        # the newest feed; a feed is never shown twice.
+        self._o4tfeeds_popup_shown_keys = set()
+        self._newfeed_timer = eTimer()
+        try:
+            self._newfeed_timer.timeout.connect(self._hide_newfeed_popup)
+        except Exception:
+            self._newfeed_timer.callback.append(self._hide_newfeed_popup)
+        # Hidden on first paint (labels with backgroundColor would
+        # otherwise show as a coloured bar before any feed arrives).
+        self.onLayoutFinish.append(self._hide_newfeed_popup)
 
     def open_menu(self):
         log_debug("=== open_menu (MENU) ===")
@@ -2367,7 +2397,28 @@ class Online4TechFeedsList(Screen):
             self.update_list()
             self.update_details()
             if new_keys:
-                self._notify_new_feeds(len(new_keys))
+                # v1.0.19: the popup names the NEWEST new feed
+                # (lines are sorted newest-first, so the first new
+                # line wins) — one popup per refresh.
+                _newest_sat = ""
+                _newest_key = ""
+                try:
+                    for _line in lines:
+                        _k = self._feed_key_for_line(_line)
+                        if _k and _k in new_keys:
+                            _newest_key = _k
+                            _np = [p.strip() for p in _line.split("=")]
+                            _nsl = _np[3] if len(_np) > 3 else ""
+                            _nfp = _np[0].split() if _np else []
+                            _npos = _nfp[0] if _nfp else ""
+                            if not _nsl or _nsl == "0":
+                                _nsl = POSITION_FIX.get(_npos, _nsl)
+                            _newest_sat = get_short_sat_name(_nsl, _npos)
+                            break
+                except Exception as e:
+                    log_debug("newest new feed err: %s" % str(e))
+                self._notify_new_feeds(len(new_keys), _newest_sat,
+                                       _newest_key)
             else:
                 # No new feeds — clear any earlier new-feed banner.
                 try:
@@ -2561,26 +2612,65 @@ class Online4TechFeedsList(Screen):
         except Exception as e:
             log_debug("fav filter err: %s" % str(e))
 
-    def _notify_new_feeds(self, count):
-        # v1.0.7: on-screen banner + a popup when this list is the
-        # top screen (never stacks a dialog over another screen).
+    def _notify_new_feeds(self, count, newest_sat="", newest_key=""):
+        # v1.0.19: on-screen banner + the top-of-screen popup (3 s,
+        # non-blocking). The old MessageBox popup is gone: it was a
+        # modal dialog that stole focus and blocked navigation until
+        # dismissed — the opposite of a toast.
         try:
             self["header_text"].setText("%d فيد جديد" % count)
         except Exception:
             pass
         try:
-            top = None
+            self._show_newfeed_popup(newest_sat, newest_key)
+        except Exception as e:
+            log_debug("new-feed notify err: %s" % str(e))
+
+    def _show_newfeed_popup(self, sat_name, feed_key):
+        # v1.0.19: one 3-second toast at the top of the screen for
+        # the newest feed of a refresh. The feed is marked shown
+        # first, so it never pops up again — even if this screen is
+        # not the active one right now. Only fires while this list
+        # is the active screen; never steals focus (the popup is
+        # part of this screen, not a dialog).
+        try:
+            if not feed_key or feed_key in self._o4tfeeds_popup_shown_keys:
+                return
+            self._o4tfeeds_popup_shown_keys.add(feed_key)
             try:
                 top = self.session.current_dialog
             except Exception:
                 top = None
-            if top is self:
-                self.session.open(
-                    MessageBox,
-                    "وصل %d فيد جديد" % count,
-                    MessageBox.TYPE_INFO, timeout=5)
+            if top is not self:
+                return
+            try:
+                self["newfeed_sat"].setText(sat_name or "")
+                self["newfeed_tag"].setText("new feed")
+                for _w in ("newfeed_border", "newfeed_fill",
+                           "newfeed_sat", "newfeed_tag"):
+                    self[_w].show()
+            except Exception as e:
+                log_debug("new-feed popup show err: %s" % str(e))
+                return
+            try:
+                self._newfeed_timer.start(3000, True)
+            except Exception as e:
+                log_debug("new-feed popup timer err: %s" % str(e))
         except Exception as e:
-            log_debug("new-feed notify err: %s" % str(e))
+            log_debug("new-feed popup err: %s" % str(e))
+
+    def _hide_newfeed_popup(self):
+        # v1.0.19: auto-dismiss the toast (3 s timer) and the
+        # initial hidden state on layout finish.
+        try:
+            for _w in ("newfeed_border", "newfeed_fill",
+                       "newfeed_sat", "newfeed_tag"):
+                try:
+                    self[_w].hide()
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     def _auto_refresh(self):
         # v1.0.7: 5-minute timer — re-download feeds.txt while the
@@ -2626,6 +2716,18 @@ class Online4TechFeedsList(Screen):
             if _feed and favorites is not None:
                 if favorites.mark_searched(_feed):
                     self._refresh_searched_keys()
+                    # v1.0.19: re-render the list at once so the
+                    # opened feed's name turns yellow immediately —
+                    # without waiting for the 5-minute auto-refresh
+                    # or a reopen. update_list() keeps
+                    # current_index/page_start, so the selection
+                    # does not move. (Placed here, not at the end
+                    # of the method: the favourite path below
+                    # returns early when the service ref is empty.)
+                    try:
+                        self.update_list()
+                    except Exception:
+                        pass
         except Exception as e:
             log_debug("mark searched err: %s" % str(e))
         try:
@@ -2648,6 +2750,11 @@ class Online4TechFeedsList(Screen):
                 log_debug("favourite added (list): %s" % feed.get("feed_id", ""))
             try:
                 self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+            except Exception:
+                pass
+            # v1.0.19: same instant re-render for the gold "*" mark.
+            try:
+                self.update_list()
             except Exception:
                 pass
         except Exception as e:
@@ -2888,6 +2995,10 @@ class Online4TechFeedsList(Screen):
             log_debug("fast open favourite err: %s" % str(e))
         try:
             self._update_check_timer.stop()
+        except Exception:
+            pass
+        try:
+            self._newfeed_timer.stop()
         except Exception:
             pass
         try:
@@ -3288,6 +3399,10 @@ class Online4TechFeedsList(Screen):
     def cancel(self):
         try:
             self._update_check_timer.stop()
+        except Exception:
+            pass
+        try:
+            self._newfeed_timer.stop()
         except Exception:
             pass
         self.close()
