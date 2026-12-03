@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.19
+Online4Tech Feeds Plugin for Enigma2 v1.0.20
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -49,11 +49,10 @@ except:
     from urllib.parse import quote
 
 plugin_dir = resolveFilename(SCOPE_PLUGINS, "Extensions/Online4TechFeeds")
-# v1.0.16: feeds now come from the Cloudflare Worker (edge, Cairo) instead
-# of GitHub raw — faster for the receiver, and immune to the wrong-clock
-# SSL problem by design (the Worker serves plain feeds.txt). GitHub
-# feeds/feeds.txt stays as the backup source (the bot still pushes there).
-FEEDS_URL = "https://o4t-feeds-api.aryonline66.workers.dev/"
+# v1.0.20: feeds are back on GitHub raw (off Cloudflare) — the bot pushes
+# the merged list to online4tech/online4Tech feeds/feeds.txt every 5 min.
+# The Cloudflare Worker stays live as a fallback for older installs.
+FEEDS_URL = "https://o4t-feeds-api.o4t-feeds-mirror.workers.dev/"
 
 # v1.0.14 automatic plugin updates + rollback.
 # Canonical latest-version source: a plain-text file on GitHub
@@ -972,7 +971,7 @@ class Online4TechFeedsContactScreen(Screen):
             "https://t.me/ARomeh",
             "https://t.me/Online4tech",
             "https://t.me/O4TSUPPORT_BOT",
-            "https://o4t-feeds-api.aryonline66.workers.dev/",
+            "https://o4t-feeds-api.o4t-feeds-mirror.workers.dev/",
             "https://sllr.co/online4tech",
             "https://online4tech.github.io/online4Tech/",
             "https://github.com/online4tech/online4Tech",
@@ -1003,7 +1002,7 @@ class Online4TechFeedsContactScreen(Screen):
 
         self["feed_label"] = Label("FEEDS & STORE")
         self["feed1_id"] = Label("feeds.txt")
-        self["feed1_url"] = Label("https://o4t-feeds-api.aryonline66.workers.dev/")
+        self["feed1_url"] = Label("https://o4t-feeds-api.o4t-feeds-mirror.workers.dev/")
         self["feed2_id"] = Label("sllr.co/online4tech")
         self["feed2_url"] = Label("https://sllr.co/online4tech")
 
@@ -1751,7 +1750,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.19"
+    PLUGIN_VERSION = "1.0.20"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
