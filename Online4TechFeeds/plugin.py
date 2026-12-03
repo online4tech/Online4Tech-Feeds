@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.17
+Online4Tech Feeds Plugin for Enigma2 v1.0.18
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -820,32 +820,41 @@ POSITION_FIX = {
 }
 
 # (comment text was corrupted in the uploaded file - replaced)
+# v1.0.18: the orbital position in parentheses wins — the old
+# first-match regex caught the "2E" in "Astra 2E/2F/2G ( 28.2E )"
+# and showed "2.0E". A trailing dot in the number ("100.5.E")
+# is stripped before float() (Python 3 rejects "100.5.").
+# The position token is tenths of a degree (282 = 28.2E,
+# 1005 = 100.5E); values over 180 are West (3300 = 30.0W).
+def _pos_token_short_name(pos_str):
+    try:
+        val = float(str(pos_str).strip()) / 10.0
+    except Exception:
+        return ""
+    if val > 180:
+        return "%.1fW" % (360.0 - val)
+    return "%.1fE" % val
+
+
 def get_short_sat_name(sat_str, pos_str):
-    if not sat_str or sat_str == "0":
-        if pos_str:
-            try:
-                pos = float(pos_str) / 10.0 if float(pos_str) > 360 else float(pos_str)
-                if pos > 180:
-                    pos = 360 - pos
-                    return "%.1fW" % pos
-                else:
-                    return "%.1fE" % pos
-            except:
-                return pos_str
-        return "-"
-    
-    match = re.search(r'([\d\.]+)\s*([EW])', sat_str, re.IGNORECASE)
-    if match:
-        pos = match.group(1)
-        dir = match.group(2).upper()
+    if not sat_str or sat_str.strip() == "0":
+        return _pos_token_short_name(pos_str) or "-"
+
+    for _pat in (r'\(\s*([\d\.]+)\s*([EW])',
+                 r'([\d\.]+)\s*([EW])'):
         try:
-            val = float(pos)
-            if val <= 180:
-                return "%.1f%s" % (val, dir)
-        except:
-            pass
-            
-    return sat_str
+            _m = re.search(_pat, sat_str, re.IGNORECASE)
+        except Exception:
+            _m = None
+        if _m:
+            try:
+                val = float(_m.group(1).rstrip("."))
+                if val <= 180:
+                    return "%.1f%s" % (val, _m.group(2).upper())
+            except Exception:
+                pass
+
+    return _pos_token_short_name(pos_str) or sat_str
 
 # ============================================================
 # CONTACT US SCREEN
@@ -1742,7 +1751,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.17"
+    PLUGIN_VERSION = "1.0.18"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
@@ -2051,9 +2060,22 @@ class Online4TechFeedsList(Screen):
         self._o4tfeeds_fav_only = False
         self._o4tfeeds_fav_keys = set()
         self._o4tfeeds_last_opened_feed = None
+        # v1.0.18: searched keys (yellow names), first-seen times
+        # (newest-first sort) and list filters (Options menu).
+        self._o4tfeeds_searched_keys = set()
+        self._o4tfeeds_first_seen = {}
+        self._o4tfeeds_fav_sats = []
+        self._o4tfeeds_feed_type = "both"
         try:
             if favorites is not None:
                 self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+                self._refresh_searched_keys()
+                self._o4tfeeds_first_seen = favorites.load_first_seen()
+                _st = favorites.load_settings()
+                self._o4tfeeds_fav_sats = list(_st.get("fav_sats") or [])
+                _ft = _st.get("feed_type") or "both"
+                self._o4tfeeds_feed_type = (
+                    _ft if _ft in ("both", "4:2:0", "4:2:2") else "both")
         except Exception:
             pass
         self._auto_refresh_timer = eTimer()
@@ -2070,10 +2092,25 @@ class Online4TechFeedsList(Screen):
         # opens the Signal Finder; Manual Scan stays reachable here).
         fav_label = ("Favourites Only: ON" if self._o4tfeeds_fav_only
                      else "Favourites Only: OFF")
+        # v1.0.18: favourite satellites + feed type (labels show the
+        # current choice so the state is visible in the menu).
+        sat_label = "Favorite Satellites: All"
+        try:
+            if self._o4tfeeds_fav_sats:
+                names = [self._sat_short_name(t)
+                         for t in self._o4tfeeds_fav_sats]
+                sat_label = "Favorite Satellites: " + ", ".join(names)
+        except Exception:
+            pass
+        type_label = "Feed Type: " + {
+            "both": "Both", "4:2:0": "4:2:0", "4:2:2": "4:2:2",
+        }.get(getattr(self, "_o4tfeeds_feed_type", "both"), "Both")
         menu_list = [
             ("Contact Us", "contact"),
             ("M3U Manager", "m3u"),
             (fav_label, "fav"),
+            (sat_label, "sat"),
+            (type_label, "type"),
             ("Manual Scan", "manual_scan"),
             ("Check for Plugin Update", "check_update"),
             ("Rollback to Previous Version", "rollback"),
@@ -2101,6 +2138,10 @@ class Online4TechFeedsList(Screen):
                 self.m3u_manager()
             elif choice == "fav":
                 self._toggle_fav_filter()
+            elif choice == "sat":
+                self._open_sat_menu()
+            elif choice == "type":
+                self._open_type_menu()
             elif choice == "manual_scan":
                 self._open_manual_scan()
             elif choice == "check_update":
@@ -2109,6 +2150,89 @@ class Online4TechFeedsList(Screen):
                 self._do_rollback()
         except Exception as e:
             log_debug("_menu_callback error: %s" % str(e))
+
+    def _sat_menu_items(self):
+        # v1.0.18: one item per satellite present in the full list.
+        # "[x]" = shown, "[ ]" = hidden. First item clears the
+        # selection (show all satellites).
+        sats = self._sat_display_map()
+        if not sats:
+            return [("No satellites (list empty)", "none")]
+        items = [("Show all satellites", "__clear__")]
+        try:
+            order = sorted(sats.keys(),
+                           key=lambda p: int(p) if str(p).isdigit() else 99999)
+        except Exception:
+            order = sorted(sats.keys())
+        for pos in order:
+            mark = "[x]" if pos in (self._o4tfeeds_fav_sats or []) else "[ ]"
+            items.append(("%s %s" % (mark, sats[pos]), pos))
+        return items
+
+    def _open_sat_menu(self):
+        # v1.0.18: favourite-satellites multi-select.
+        self.session.openWithCallback(
+            self._sat_menu_callback,
+            Online4TechFeedsOptionsBox,
+            title="Favorite Satellites",
+            list=self._sat_menu_items())
+
+    def _sat_menu_callback(self, answer):
+        # v1.0.18: OK toggles one satellite and re-opens the menu
+        # (so several can be toggled in a row); EXIT closes the
+        # menu and applies the filters.
+        if not answer:
+            self._apply_filters()
+            return
+        try:
+            val = answer[1]
+            if val == "none":
+                return
+            if val == "__clear__":
+                self._o4tfeeds_fav_sats = []
+            else:
+                cur = list(self._o4tfeeds_fav_sats or [])
+                if val in cur:
+                    cur.remove(val)
+                else:
+                    cur.append(val)
+                self._o4tfeeds_fav_sats = cur
+            self._save_filter_settings()
+            self.session.openWithCallback(
+                self._sat_menu_callback,
+                Online4TechFeedsOptionsBox,
+                title="Favorite Satellites",
+                list=self._sat_menu_items())
+        except Exception as e:
+            log_debug("sat menu err: %s" % str(e))
+
+    def _open_type_menu(self):
+        # v1.0.18: feed-type choice (4:2:0 / 4:2:2 / both).
+        cur = getattr(self, "_o4tfeeds_feed_type", "both")
+        items = []
+        for val, label in (("both", "Both (4:2:0 + 4:2:2)"),
+                           ("4:2:0", "4:2:0 only"),
+                           ("4:2:2", "4:2:2 only")):
+            mark = "[x]" if val == cur else "[ ]"
+            items.append(("%s %s" % (mark, label), val))
+        self.session.openWithCallback(
+            self._type_menu_callback,
+            Online4TechFeedsOptionsBox,
+            title="Feed Type",
+            list=items)
+
+    def _type_menu_callback(self, answer):
+        # v1.0.18: apply the chosen feed type and refresh the list.
+        if not answer:
+            return
+        try:
+            val = answer[1]
+            if val in ("both", "4:2:0", "4:2:2"):
+                self._o4tfeeds_feed_type = val
+                self._save_filter_settings()
+                self._apply_filters()
+        except Exception as e:
+            log_debug("type menu err: %s" % str(e))
 
     def m3u_manager(self):
         log_debug("=== Opening M3U Manager Screen ===")
@@ -2152,13 +2276,53 @@ class Online4TechFeedsList(Screen):
                 self["label_category"].setText(_("No feeds available"))
                 return
 
-            def get_datetime_key(line):
-                parts = line.split("=")
-                if len(parts) > 8:
-                    return parts[8].strip()
-                return ""
+            # v1.0.18: sort by first-seen (when the feed entered OUR
+            # list), newest first — a feed added today that carries
+            # an old source dt must still come first (Liam: the
+            # 100.5E feed sat at the top since yesterday while
+            # newer feeds sorted below it). dt is the fallback for
+            # feeds never seen before and the tiebreak.
+            # First-seen is recorded here (every download, so a
+            # feed is stamped the moment it arrives) and pruned to
+            # the current list; the file is written only when it
+            # changed, so the 5-minute auto-refresh costs no disk
+            # write when nothing is new.
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            _fs_dirty = False
+            try:
+                for _line in lines:
+                    _k = self._feed_key_for_line(_line)
+                    if _k and _k not in self._o4tfeeds_first_seen:
+                        self._o4tfeeds_first_seen[_k] = now_str
+                        _fs_dirty = True
+                _cur_keys = set()
+                for _line in lines:
+                    _k = self._feed_key_for_line(_line)
+                    if _k:
+                        _cur_keys.add(_k)
+                for _k in list(self._o4tfeeds_first_seen.keys()):
+                    if _k not in _cur_keys:
+                        del self._o4tfeeds_first_seen[_k]
+                        _fs_dirty = True
+                if _fs_dirty and favorites is not None:
+                    favorites.save_first_seen(self._o4tfeeds_first_seen)
+            except Exception as e:
+                log_debug("first-seen record err: %s" % str(e))
 
-            lines.sort(key=get_datetime_key, reverse=True)
+            def _first_seen_key(line):
+                _k = self._feed_key_for_line(line)
+                _fs = ""
+                try:
+                    _fs = self._o4tfeeds_first_seen.get(_k, "") if _k else ""
+                except Exception:
+                    _fs = ""
+                _parts = line.split("=")
+                _dt = _parts[8].strip() if len(_parts) > 8 else ""
+                if not _fs:
+                    _fs = _dt
+                return (_fs, _dt)
+
+            lines.sort(key=_first_seen_key, reverse=True)
             # v1.0.7: keep the full list; allfeeds is the (possibly
             # favourites-filtered) view the list screen shows.
             self._o4tfeeds_all = lines
@@ -2241,16 +2405,145 @@ class Online4TechFeedsList(Screen):
         except Exception:
             return ""
 
+    def _feed_position_for_line(self, line):
+        # v1.0.18: orbital position token (parts[0] first field),
+        # e.g. "1005" = 100.5E, "130" = 13.0E, "282" = 28.2E.
+        # Used as the identity of the satellite filter.
+        try:
+            parts = [p.strip() for p in str(line).split("=")]
+            fp = parts[0].split()
+            return fp[0] if fp else ""
+        except Exception:
+            return ""
+
+    def _feed_type_for_line(self, line):
+        # v1.0.18: "4:2:2" or "4:2:0", from the type field
+        # (parts[4]: "4.2.0 | 4:2:0", "4:2:0", "4:2:2"). Falls
+        # back to the whole line when the field is missing — the
+        # same rule the list tag already used.
+        try:
+            parts = [p.strip() for p in str(line).split("=")]
+            tfield = parts[4] if len(parts) > 4 else ""
+            if "4:2:2" in tfield or "4.2.2" in tfield:
+                return "4:2:2"
+            if tfield:
+                return "4:2:0"
+            if "4:2:2" in line or "4.2.2" in line:
+                return "4:2:2"
+            return "4:2:0"
+        except Exception:
+            return "4:2:0"
+
+    def _refresh_searched_keys(self):
+        # v1.0.18: searched = opened before (searched file) OR in
+        # the favourites bouquet (favourites JSON / bouquet file).
+        try:
+            if favorites is not None:
+                _fk = favorites.load_favorite_keys()
+                self._o4tfeeds_searched_keys = (
+                    favorites.load_searched_keys()
+                    | _fk
+                    | favorites.load_bouquet_feed_keys())
+        except Exception:
+            pass
+
+    def _save_filter_settings(self):
+        # v1.0.18: persist the satellite + type filters.
+        try:
+            if favorites is not None:
+                favorites.save_settings({
+                    "fav_sats": list(
+                        getattr(self, "_o4tfeeds_fav_sats", []) or []),
+                    "feed_type": (
+                        getattr(self, "_o4tfeeds_feed_type", "both")
+                        or "both"),
+                })
+        except Exception as e:
+            log_debug("save filter settings err: %s" % str(e))
+
+    def _sat_display_map(self):
+        # v1.0.18: {position token: short name} for every satellite
+        # in the full list, e.g. {"1005": "100.5E", "130": "13.0E"}.
+        sats = {}
+        try:
+            for line in (self._o4tfeeds_all or []):
+                pos = self._feed_position_for_line(line)
+                if not pos or pos in sats:
+                    continue
+                parts = [p.strip() for p in str(line).split("=")]
+                label = parts[3] if len(parts) > 3 else ""
+                sats[pos] = get_short_sat_name(label, pos)
+        except Exception:
+            sats = {}
+        # v1.0.18: two tokens can share one display name (a feed
+        # whose label says 100.5E but whose position token is "50")
+        # — suffix the token so the menu entries stay unambiguous.
+        try:
+            _seen = {}
+            for _t, _n in sats.items():
+                _seen.setdefault(_n, []).append(_t)
+            for _n, _ts in _seen.items():
+                if len(_ts) > 1:
+                    for _t in _ts:
+                        sats[_t] = "%s (%s)" % (_n, _t)
+        except Exception:
+            pass
+        return sats
+
+    def _sat_short_name(self, token):
+        # v1.0.18: short name for one position token ("100.5E").
+        try:
+            return self._sat_display_map().get(token, token)
+        except Exception:
+            return token
+
     def _o4tfeeds_filtered(self):
         # v1.0.7: the list the screen shows — all feeds, or only
         # favourites when the filter is on.
+        # v1.0.18: + favourite-satellites filter (only the selected
+        # satellites, or all when none are selected) + feed-type
+        # filter (4:2:0 / 4:2:2 / both). All three filters AND.
         try:
+            lines = list(self._o4tfeeds_all or [])
             if self._o4tfeeds_fav_only:
-                return [line for line in (self._o4tfeeds_all or [])
-                        if self._feed_key_for_line(line) in self._o4tfeeds_fav_keys]
+                _fk = self._o4tfeeds_fav_keys
+                lines = [l for l in lines
+                         if self._feed_key_for_line(l) in _fk]
+            _sats = getattr(self, "_o4tfeeds_fav_sats", None)
+            if _sats:
+                _sat_set = set(_sats)
+                lines = [l for l in lines
+                         if self._feed_position_for_line(l) in _sat_set]
+            _ft = getattr(self, "_o4tfeeds_feed_type", "both")
+            if _ft in ("4:2:0", "4:2:2"):
+                lines = [l for l in lines
+                         if self._feed_type_for_line(l) == _ft]
+            return lines
         except Exception:
             pass
         return list(self._o4tfeeds_all or [])
+
+    def _apply_filters(self):
+        # v1.0.18: recompute the visible list from the current
+        # filters (favourites / satellites / feed type) and refresh
+        # the screen. The count display always shows the filtered
+        # list length.
+        try:
+            self.allfeeds = self._o4tfeeds_filtered()
+            self.current_index = 0
+            self.page_start = 0
+            total = len(self.allfeeds)
+            self["feed_count"].setText("[%d Feeds]" % total)
+            self.update_list()
+            self.update_details()
+            log_debug("filters applied: fav_only=%s sats=%s type=%s "
+                      "(%d feeds)" % (
+                          self._o4tfeeds_fav_only,
+                          getattr(self, "_o4tfeeds_fav_sats", []),
+                          getattr(self, "_o4tfeeds_feed_type", "both"),
+                          total))
+        except Exception as e:
+            log_debug("apply filters err: %s" % str(e))
 
     def _toggle_fav_filter(self):
         # v1.0.7: show only favourites / show all (Options menu).
@@ -2258,19 +2551,13 @@ class Online4TechFeedsList(Screen):
             self._o4tfeeds_fav_only = not self._o4tfeeds_fav_only
             if favorites is not None:
                 self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
-            self.allfeeds = self._o4tfeeds_filtered()
-            self.current_index = 0
-            self.page_start = 0
-            total = len(self.allfeeds)
-            self["feed_count"].setText("[%d Feeds]" % total)
+            self._apply_filters()
             if self._o4tfeeds_fav_only:
                 self["header_text"].setText("Favourites — Online4Tech Feeds")
             else:
                 self["header_text"].setText("Online4Tech Feed Viewer")
-            self.update_list()
-            self.update_details()
-            log_debug("fav filter: %s (%d feeds)" % (
-                "ON" if self._o4tfeeds_fav_only else "OFF", total))
+            log_debug("fav filter: %s" % (
+                "ON" if self._o4tfeeds_fav_only else "OFF"))
         except Exception as e:
             log_debug("fav filter err: %s" % str(e))
 
@@ -2331,6 +2618,16 @@ class Online4TechFeedsList(Screen):
         # it as a favourite. The signalfinder also adds it via
         # save_service_reference; add_favorite() dedupes, so calling
         # it twice is harmless.
+        # v1.0.18: record the opened feed as searched FIRST — even
+        # when it cannot become a favourite (empty service ref),
+        # so its name still turns yellow in the list.
+        try:
+            _feed = getattr(self, "_o4tfeeds_last_opened_feed", None)
+            if _feed and favorites is not None:
+                if favorites.mark_searched(_feed):
+                    self._refresh_searched_keys()
+        except Exception as e:
+            log_debug("mark searched err: %s" % str(e))
         try:
             feed = getattr(self, "_o4tfeeds_last_opened_feed", None)
             if not feed or favorites is None:
@@ -2365,6 +2662,7 @@ class Online4TechFeedsList(Screen):
         try:
             if favorites is not None:
                 self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+                self._refresh_searched_keys()
         except Exception:
             pass
 
@@ -2417,9 +2715,7 @@ class Online4TechFeedsList(Screen):
 
                 short_sat = get_short_sat_name(sat_label, pos)
                 
-                feed_type = "4:2:0" 
-                if "4:2:2" in line:
-                    feed_type = "4:2:2"
+                feed_type = self._feed_type_for_line(line)
 
                 # 4:2:2 feeds get an orange tag so the user knows the
                 # picture needs VLC (the receiver cannot decode 4:2:2).
@@ -2436,6 +2732,12 @@ class Online4TechFeedsList(Screen):
                 if _fkey and _fkey in self._o4tfeeds_fav_keys:
                     feed_id = "* " + feed_id
                     _id_color_override = 0xffd700
+                elif _fkey and _fkey in self._o4tfeeds_searched_keys:
+                    # v1.0.18: searched before (opened, or already in
+                    # the favourites bouquet) — yellow name, like a
+                    # favourite but without the "*". Unsearched feeds
+                    # keep their natural green.
+                    _id_color_override = 0xffff00
                 elif _fkey and _fkey in self._o4tfeeds_new_keys:
                     feed_id = "NEW " + feed_id
                     _id_color_override = 0x00ffff
