@@ -215,6 +215,28 @@ def open_feed_fast(session, feed, on_zapped=None):
             pass
 
 
+def open_manual_scan(session, feed):
+    """Manual Scan (ScanSetup) — secondary option (Options menu).
+
+    GREEN now opens the Signal Finder (Satfinder); this keeps the
+    Manual Scan reachable. Falls back to open_signal_finder when
+    the implementation has no dedicated Manual Scan entry.
+    """
+    if _impl is None:
+        return
+    try:
+        if hasattr(_impl, 'open_manual_scan'):
+            _impl.open_manual_scan(session, feed)
+        else:
+            _impl.open_signal_finder(session, feed)
+    except Exception as e:
+        log_debug("open_manual_scan error: %s" % str(e))
+        try:
+            _impl.open_signal_finder(session, feed)
+        except:
+            pass
+
+
 def push_key_to_keyadder(session, cw, feed=None):
     """Forward to loaded implementation if it has this method"""
     if _impl is None:

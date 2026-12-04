@@ -40,6 +40,12 @@ from Screens.MessageBox import MessageBox
 from Screens.Screen import Screen
 from Screens.ServiceScan import ServiceScan
 from Components.ActionMap import ActionMap
+
+# v1.0.21: shared SoftCam.Key + emulator helper (one copy for all images)
+try:
+    from Plugins.Extensions.Online4TechFeeds import softcam_keys as _sk
+except ImportError:
+    from . import softcam_keys as _sk
 from Components.Label import Label
 from Components.Pixmap import Pixmap
 
@@ -240,123 +246,20 @@ def _find_sat_index(feid, satpos, sat_name=""):
 # BISS
 # ============================================================
 def _find_softcam_key():
-    paths = [
-        "/etc/tuxbox/config/oscam-emu",
-        "/etc/tuxbox/config/oscam-trunk",
-        "/etc/tuxbox/config/oscam",
-        "/etc/tuxbox/config/ncam",
-        "/etc/tuxbox/config/gcam",
-        "/etc/tuxbox/config",
-        "/etc",
-        "/usr/keys",
-        "/var/keys",
-    ]
-
-    for version_file, marker in [
-        ("/tmp/.oscam/oscam.version", "configdir:"),
-        ("/tmp/.ncam/ncam.version", "configdir:"),
-        ("/tmp/.gcam/gcam.version", "configdir:"),
-    ]:
-        if os.path.exists(version_file):
-            try:
-                with open(version_file, "r") as f:
-                    data = f.readlines()
-                for line in data:
-                    if marker in line.lower():
-                        cfgdir = line.split(":")[1].strip()
-                        paths.insert(0, cfgdir)
-                        break
-            except:
-                pass
-
-    for path in paths:
-        softcamkey = os.path.join(path, "SoftCam.Key")
-        if os.path.exists(softcamkey):
-            log_debug("found SoftCam.Key: %s" % softcamkey)
-            return softcamkey
-
-    log_debug("SoftCam.Key not found, fallback /usr/keys/SoftCam.Key")
-    return "/usr/keys/SoftCam.Key"
+    """Primary SoftCam.Key: the running emulator's own file first."""
+    return _sk.primary_key_file()
 
 
 def _find_all_softcam_keys():
-    """Return ALL existing SoftCam.Key files on the box (one per emu
-    config dir), in the same search order as _find_softcam_key(): the
-    running emu's config dir first (from its .version file), then
-    oscam-emu, oscam-trunk, oscam, ncam, gcam, /etc/tuxbox/config,
-    /etc, /usr/keys, /var/keys. The list is deduplicated (the same
-    file reached via two paths -- e.g. a symlink -- counts once) and
-    contains only paths that EXIST; no new SoftCam.Key files are
-    created. The first entry is the same path _find_softcam_key()
-    returns. NOTE: the search list below must mirror
-    _find_softcam_key() exactly."""
-    paths = [
-        "/etc/tuxbox/config/oscam-emu", "/etc/tuxbox/config/oscam-trunk",
-        "/etc/tuxbox/config/oscam", "/etc/tuxbox/config/ncam",
-        "/etc/tuxbox/config/gcam", "/etc/tuxbox/config",
-        "/etc", "/usr/keys", "/var/keys",
-    ]
-    for version_file, marker in [
-        ("/tmp/.oscam/oscam.version", "configdir:"),
-        ("/tmp/.ncam/ncam.version", "configdir:"),
-        ("/tmp/.gcam/gcam.version", "configdir:"),
-    ]:
-        if os.path.exists(version_file):
-            try:
-                with open(version_file, "r") as f:
-                    data = f.readlines()
-                for line in data:
-                    if marker in line.lower():
-                        cfgdir = line.split(":")[1].strip()
-                        paths.insert(0, cfgdir)
-                        break
-            except:
-                pass
-    found = []
-    seen = set()
-    for path in paths:
-        k = os.path.join(path, "SoftCam.Key")
-        if not os.path.exists(k):
-            continue
-        real = os.path.realpath(k)
-        if real in seen:
-            continue
-        seen.add(real)
-        found.append(k)
-    return found
+    """ALL existing SoftCam.Key files (running emu first, no duplicates)."""
+    return _sk.find_key_files()
 
 
 def _append_key_to_all_files(keystr, datastr):
-    """Append a BISS key line to EVERY existing SoftCam.Key file on the
-    box, so whichever emu the user runs finds the key ready. A file
-    that already contains the exact key line is skipped, so a key is
-    never duplicated in any file. Returns (ok, n_present, n_written):
-    ok is True when the key is present in at least one file
-    afterwards; n_present is how many files contain the key;
-    n_written is how many files were appended to by this call. No new
-    SoftCam.Key files are created -- only files found by
-    _find_all_softcam_keys() are touched."""
-    n_present = 0
-    n_written = 0
-    for kp in _find_all_softcam_keys():
-        try:
-            try:
-                with open(kp, "r") as f:
-                    if keystr in f.read():
-                        n_present += 1
-                        continue
-            except Exception:
-                pass
-            if not os.path.exists(kp):
-                continue
-            with open(kp, "a") as f:
-                f.write(datastr)
-            n_present += 1
-            n_written += 1
-        except Exception as e:
-            log_debug("write SoftCam.Key %s err: %s" % (kp, str(e)))
-    log_debug("BISS key in %d SoftCam.Key file(s), %d newly written" % (n_present, n_written))
-    return (n_present > 0), n_present, n_written
+    """Write the BISS key line into every SoftCam.Key. A line for the same
+    service id with another CW is REPLACED (never a 2nd line), an identical
+    one is left alone. Returns (ok, n_present, n_written)."""
+    return _sk.upsert_key(keystr, datastr)
 
 
 _crc_table = array("L")
@@ -455,6 +358,30 @@ def _format_freq_from_feed(feed):
         return "%s %s %s" % (freq, pol, sr)
     except:
         return ""
+
+
+def _current_keystr(session, cw):
+    """BISS key line for the service playing now ("F <hash> 00 <cw>"),
+    or None when it cannot be built. Same ids as _save_biss_key_directly."""
+    try:
+        cw = _clean_cw(cw)
+        if not cw:
+            return None
+        if _get_orb(session) in ("21.5E", "21.6E"):
+            service = session.nav.getCurrentService()
+            info = service and service.info()
+            if info is None:
+                return None
+            sid = info.getInfo(iServiceInformation.sSID)
+            vpid = info.getInfo(iServiceInformation.sVideoPID)
+            return "F %04X%04X 00 %s" % (sid, vpid, cw)
+        h = _get_hash(session)
+        if h is None:
+            return None
+        return "F %08X 00 %s" % (h, cw)
+    except Exception as e:
+        log_debug("_current_keystr err: %s" % str(e))
+        return None
 
 
 def _save_biss_key_directly(session, softcam_path, cw):
@@ -570,16 +497,13 @@ def _save_biss_key_for_ref(session, softcam_path, cw, ref):
         # read-only mount) must not be mistaken for a working
         # pre-zap write. The receiver log then proves which branch
         # ran (verified pre-zap vs pusher fallback).
-        try:
-            with open(softcam_path, "r") as f:
-                if keystr in f.read():
-                    log_debug("BISS key written + VERIFIED (pre-zap): %s" % keystr)
-                    return True, keystr
-            log_debug("BISS key write NOT verified in file (pre-zap): %s" % keystr)
-            return False, ""
-        except Exception as e:
-            log_debug("BISS key verify err (pre-zap): %s" % str(e))
-            return False, ""
+        # v1.0.21: verify against the effective (first) line for this id
+        # in the primary SoftCam.Key -- not just "text anywhere".
+        if _sk.key_present(keystr):
+            log_debug("BISS key written + VERIFIED (pre-zap): %s" % keystr)
+            return True, keystr
+        log_debug("BISS key write NOT verified in file (pre-zap): %s" % keystr)
+        return False, ""
     except Exception as e:
         log_debug("_save_biss_key_for_ref err: %s" % str(e))
         return False, ""
@@ -850,136 +774,17 @@ def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
 
 
 def restart_emulator():
-    emu_keywords = ["oscam", "ncam", "cccam", "mgcamd", "gbox",
-                    "wicardd", "camd", "emu", "cam"]
-
-    found_pids = []
-    for proc_dir in glob.glob("/proc/[0-9]*"):
-        try:
-            pid = int(os.path.basename(proc_dir))
-            comm_path = os.path.join(proc_dir, "comm")
-            if not os.path.exists(comm_path):
-                continue
-            with open(comm_path, "r") as f:
-                comm = f.read().strip()
-
-            comm_lower = comm.lower()
-            is_emu = False
-            for kw in emu_keywords:
-                if kw in comm_lower:
-                    is_emu = True
-                    break
-            if not is_emu:
-                continue
-
-            exe_path = os.path.join(proc_dir, "exe")
-            try:
-                exe_real = os.readlink(exe_path)
-            except:
-                exe_real = ""
-
-            cmdline_path = os.path.join(proc_dir, "cmdline")
-            cmdline = ""
-            try:
-                with open(cmdline_path, "rb") as f:
-                    raw = f.read()
-                cmdline = raw.replace(b"\x00", b" ").decode("utf-8", "ignore").strip()
-            except:
-                pass
-
-            found_pids.append({
-                "pid": pid, "comm": comm,
-                "exe": exe_real, "cmdline": cmdline,
-            })
-        except Exception:
-            continue
-
-    if not found_pids:
-        log_debug("restart_emulator: no emu pids found")
-        return False
-
-    log_debug("restart_emulator: found %d emu pids" % len(found_pids))
-
-    # ⭐ SIGTERM first
-    for info in found_pids:
-        try:
-            os.kill(info["pid"], signal.SIGTERM)
-        except:
-            pass
-
-    # v1.0.17: poll instead of a fixed 2 s sleep — the emu
-    # usually dies in ~100 ms. Cap stays 2 s.
-    _elapsed = _wait_pids_gone([info["pid"] for info in found_pids], 2.0)
-    log_debug("restart_emulator: SIGTERM wait %.2fs" % _elapsed)
-
-    # ⭐ SIGKILL for leftovers
-    for info in found_pids:
-        try:
-            os.kill(info["pid"], signal.SIGKILL)
-        except:
-            pass
-
-    _elapsed = _wait_pids_gone([info["pid"] for info in found_pids], 1.0)
-    log_debug("restart_emulator: SIGKILL wait %.2fs" % _elapsed)
-
-    # ⭐ Deduplicate + Popen
-    restarted = False
-    started_exes = set()
-    seen_cmds = set()
-    for info in found_pids:
-        exe = info["exe"]
-        cmdline = info["cmdline"]
-
-        if not exe or not os.path.exists(exe):
-            continue
-
-        if cmdline:
-            cmd_parts = cmdline.split()
-            if cmd_parts and cmd_parts[0] == exe:
-                cmd_parts = cmd_parts[1:]
-            if cmd_parts:
-                full_cmd = [exe] + cmd_parts
-            else:
-                full_cmd = [exe]
-        else:
-            full_cmd = [exe]
-
-        key = " ".join(full_cmd)
-        if key in seen_cmds:
-            log_debug("skip duplicate: %s" % key)
-            continue
-        seen_cmds.add(key)
-
-        try:
-            subprocess.Popen(
-                full_cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,
-                close_fds=True
-            )
-            log_debug("started: %s" % key)
-            started_exes.add(exe)
-            restarted = True
-        except Exception as e:
-            log_debug("Popen err for %s: %s" % (key, str(e)))
-
-    if restarted:
-        # v1.0.17: poll until the relaunched EMU is really in
-        # /proc instead of a fixed 2 s sleep. Cap stays 2 s.
-        _elapsed = _wait_emu_up(started_exes, emu_keywords, 2.0)
-        log_debug("restart_emulator: emu up wait %.2fs" % _elapsed)
-
-    return restarted
+    """Blocking kill + relaunch of the softcam (shared implementation).
+    GUI code should use _sk.restart_and_replay() instead."""
+    return _sk.restart_emulator()
 
 
 # ============================================================
 # CAID check
 # ============================================================
 CAID_BISS = 0x2600
-POLL_MS = 1000
-POLL_MAX_TRIES = 30
+POLL_MS = 400
+POLL_MAX_TRIES = 75   # same 30 s window at 400 ms
 
 
 def _service_has_biss(session):
@@ -1193,14 +998,16 @@ class _KeyPusher(object):
             return False
 
     def _is_cw_already_saved(self):
+        # v1.0.21: exact check (this service's id + this CW). The old
+        # check only looked for the CW text anywhere in the primary
+        # file, so a CW that sat there for ANOTHER service made the
+        # plugin skip writing the key for this one.
         try:
-            softcam = _find_softcam_key()
-            if not softcam or not os.path.exists(softcam):
+            ks = _current_keystr(self.session, self.cw)
+            if not ks:
                 return False
-            with open(softcam, "r") as f:
-                content = f.read()
-            return self.cw in content
-        except:
+            return _sk.key_present(ks)
+        except Exception:
             return False
 
     def _tick(self):
@@ -1240,7 +1047,7 @@ class _KeyPusher(object):
             log_debug("SKIP: CW already in SoftCam.Key")
             return
 
-        softcam = _find_softcam_key()
+        softcam = _sk.ensure_key_file() or _find_softcam_key()
         if not softcam or not os.path.exists(softcam):
             log_debug("ABORT save: SoftCam.Key not found")
             return
@@ -1262,6 +1069,14 @@ class _KeyPusher(object):
         freq_info = _format_freq_from_feed(self.feed)
 
         # ⭐ v59: restart_after_close with M3U save
+        _restart_started = [False]
+        if self.wait:
+            try:
+                _sk.restart_and_replay(session)
+                _restart_started[0] = True
+            except Exception as e:
+                log_debug("early emu restart err: %s" % str(e))
+
         def restart_after_close():
             global _restart_timer
             log_debug("=== restart_after_close: START ===")
@@ -1276,7 +1091,13 @@ class _KeyPusher(object):
             # fallback pusher path restarts. A failed restart is
             # logged, never fatal — the retune below still runs.
             try:
-                restarted = restart_emulator()
+                # v1.0.21: background restart (GUI stays alive) and the
+                # service is re-tuned the moment the emu is up. Skipped
+                # when it was already started right after the key write.
+                if _restart_started[0]:
+                    restarted = True
+                else:
+                    restarted = _sk.restart_and_replay(session) is not None
                 log_debug("restart_after_close: emu restart=%s" % str(restarted))
             except Exception as e:
                 log_debug("restart_after_close: restart err: %s" % str(e))
@@ -1640,16 +1461,30 @@ def open_feed_fast(session, feed, on_zapped=None):
             key_pre_written = False
             if cw:
                 try:
-                    softcam = _find_softcam_key()
+                    softcam = _sk.ensure_key_file() or _find_softcam_key()
                     if softcam and os.path.exists(softcam):
                         ok, _ks = _save_biss_key_for_ref(session, softcam, cw, first)
                         key_pre_written = bool(ok)
                         if key_pre_written:
-                            log_debug("fast open: key written pre-zap, no restart needed")
+                            log_debug("fast open: key written pre-zap")
                         else:
                             log_debug("fast open: pre-zap write FAILED — pusher fallback (emu restart will follow)")
                 except Exception as e:
                     log_debug("fast open pre-zap key err: %s" % str(e))
+            # v1.0.21: the emulator only reads SoftCam.Key at start-up, so a
+            # NEW / CHANGED key needs an emu restart. It now runs in a
+            # background thread while we zap, and the service is re-tuned
+            # the moment the emu is up (no GUI freeze, no manual restart).
+            # No restart when the key was already there and loaded.
+            if key_pre_written:
+                try:
+                    if _sk.LAST_CHANGED or _sk.emu_needs_reload():
+                        log_debug("fast open: key new/changed or emu older than key -> background emu restart")
+                        _sk.restart_and_replay(session, first)
+                    else:
+                        log_debug("fast open: key already loaded, no restart needed")
+                except Exception as e:
+                    log_debug("fast open emu restart err: %s" % str(e))
             try:
                 session.nav.playService(first)
             except Exception as e:

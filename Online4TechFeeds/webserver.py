@@ -94,8 +94,9 @@ def _services_path():
 def _feeds_path():
     """Downloaded feeds.txt copy in the storage dir (v1.0.14)."""
     return FEEDS_PATH
-# v1.0.16: feeds now come from the Cloudflare Worker (edge, Cairo).
-FEEDS_URL = "https://o4t-feeds-api.aryonline66.workers.dev/"
+# v1.0.20: feeds are back on GitHub raw (off Cloudflare); the Worker
+# stays live as a fallback for older installs.
+FEEDS_URL = "https://o4t-feeds-api.o4t-feeds-mirror.workers.dev/"
 WATCH_PATH = "/tmp/Online4TechFeeds_web_watch.json"
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MPEGTS_PATH = os.path.join(WEB_DIR, "mpegts.min.js")

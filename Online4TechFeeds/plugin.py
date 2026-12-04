@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.20
+Online4Tech Feeds Plugin for Enigma2 v1.0.21
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -82,12 +82,14 @@ except Exception:
 try:
     from . import signalfinder
     from . import webserver
+    from . import softcam_keys as _sk
 except ImportError:
     # Standalone load (e.g. the offline test harness loads plugin.py
     # as a top-level module, so relative imports fail): fall back to
     # plain imports with the plugin folder on sys.path.
     import signalfinder
     import webserver
+    import softcam_keys as _sk
 
 # v1.0.7 favourites (guarded: the list works without it).
 try:
@@ -550,41 +552,8 @@ def get_json_age_hours():
 # Clear Online4TechFeeds Keys
 # ============================================================
 def _find_softcam_key_for_clear():
-    paths = [
-        "/etc/tuxbox/config/oscam-emu",
-        "/etc/tuxbox/config/oscam-trunk",
-        "/etc/tuxbox/config/oscam",
-        "/etc/tuxbox/config/ncam",
-        "/etc/tuxbox/config/gcam",
-        "/etc/tuxbox/config",
-        "/etc",
-        "/usr/keys",
-        "/var/keys",
-    ]
-
-    for version_file, marker in [
-        ("/tmp/.oscam/oscam.version", "configdir:"),
-        ("/tmp/.ncam/ncam.version", "configdir:"),
-        ("/tmp/.gcam/gcam.version", "configdir:"),
-    ]:
-        if os.path.exists(version_file):
-            try:
-                with open(version_file, "r") as f:
-                    data = f.readlines()
-                for line in data:
-                    if marker in line.lower():
-                        cfgdir = line.split(":")[1].strip()
-                        paths.insert(0, cfgdir)
-                        break
-            except:
-                pass
-
-    for path in paths:
-        softcamkey = os.path.join(path, "SoftCam.Key")
-        if os.path.exists(softcamkey):
-            return softcamkey
-
-    return "/etc/tuxbox/config/SoftCam.Key"
+    # v1.0.21: shared finder -- the running emulator's own SoftCam.Key first.
+    return _sk.primary_key_file()
 
 
 def _pid_is_gone(pid):
@@ -658,156 +627,24 @@ def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
 
 
 def _restart_emulator_after_clear():
-    emu_keywords = ["oscam", "ncam", "cccam", "mgcamd", "gbox",
-                    "wicardd", "camd", "emu", "cam"]
-
-    found_pids = []
-    for proc_dir in glob.glob("/proc/[0-9]*"):
-        try:
-            pid = int(os.path.basename(proc_dir))
-            comm_path = os.path.join(proc_dir, "comm")
-            if not os.path.exists(comm_path):
-                continue
-            with open(comm_path, "r") as f:
-                comm = f.read().strip()
-
-            comm_lower = comm.lower()
-            is_emu = False
-            for kw in emu_keywords:
-                if kw in comm_lower:
-                    is_emu = True
-                    break
-            if not is_emu:
-                continue
-
-            exe_path = os.path.join(proc_dir, "exe")
-            try:
-                exe_real = os.readlink(exe_path)
-            except:
-                exe_real = ""
-
-            cmdline_path = os.path.join(proc_dir, "cmdline")
-            cmdline = ""
-            try:
-                with open(cmdline_path, "rb") as f:
-                    raw = f.read()
-                cmdline = raw.replace(b"\x00", b" ").decode("utf-8", "ignore").strip()
-            except:
-                pass
-
-            found_pids.append({
-                "pid": pid,
-                "comm": comm,
-                "exe": exe_real,
-                "cmdline": cmdline,
-            })
-        except Exception:
-            continue
-
-    if not found_pids:
-        return False
-
-    for info in found_pids:
-        try:
-            os.kill(info["pid"], signal.SIGTERM)
-        except:
-            pass
-
-    # v1.0.17: poll instead of a fixed 2 s sleep — oscam/ncam
-    # usually die in ~100 ms, so the old sleep was pure dead time.
-    # Cap stays 2 s: a stubborn emu waits exactly as before.
-    _wait_pids_gone([info["pid"] for info in found_pids], 2.0)
-
-    for info in found_pids:
-        try:
-            os.kill(info["pid"], signal.SIGKILL)
-        except:
-            pass
-
-    _wait_pids_gone([info["pid"] for info in found_pids], 1.0)
-
-    restarted = False
-    started_exes = set()
-    seen = set()
-    for info in found_pids:
-        exe = info["exe"]
-        cmdline = info["cmdline"]
-
-        if not exe or not os.path.exists(exe):
-            continue
-
-        if cmdline:
-            cmd_parts = cmdline.split()
-            if cmd_parts and cmd_parts[0] == exe:
-                cmd_parts = cmd_parts[1:]
-            if cmd_parts:
-                full_cmd = [exe] + cmd_parts
-            else:
-                full_cmd = [exe]
-        else:
-            full_cmd = [exe]
-
-        key = " ".join(full_cmd)
-        if key in seen:
-            continue
-        seen.add(key)
-
-        try:
-            subprocess.Popen(
-                full_cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,
-                close_fds=True
-            )
-            started_exes.add(exe)
-            restarted = True
-        except:
-            pass
-
-    if restarted:
-        # v1.0.17: poll until the relaunched EMU is really in
-        # /proc instead of a fixed 2 s sleep. Cap stays 2 s.
-        _wait_emu_up(started_exes, emu_keywords, 2.0)
-
-    return restarted
+    # v1.0.21: shared, faster restart (0.6 s SIGTERM window, no wait on
+    # kernel threads, py2/py3 safe).
+    return _sk.restart_emulator()
 
 
 def _clear_online4techfeeds_keys():
-    softcam_path = _find_softcam_key_for_clear()
-
-    if not os.path.exists(softcam_path):
-        return False, 0, "SoftCam.Key not found: %s" % softcam_path
-
+    # v1.0.21: keys are written to EVERY SoftCam.Key (v1.0.12), so they
+    # must be cleared from every one too -- the old code only cleaned the
+    # primary file and left the keys in the others.
     try:
-        with open(softcam_path, "r") as f:
-            lines = f.readlines()
-
-        new_lines = []
-        removed_count = 0
-        for line in lines:
-            if "Edited by Online4Tech Feeds" in line or "added by LIVE FEED" in line:
-                removed_count += 1
-            else:
-                new_lines.append(line)
-
-        if removed_count == 0:
+        if not _sk.find_key_files():
+            return False, 0, "SoftCam.Key not found: %s" % _find_softcam_key_for_clear()
+        removed, nfiles = _sk.remove_marked_lines(
+            ["Edited by Online4Tech Feeds", "added by LIVE FEED"])
+        if removed == 0:
             return True, 0, "No Online4TechFeeds or Live Feed keys found"
-
-        backup_path = softcam_path + ".bak.online4techfeeds"
-        try:
-            with open(backup_path, "w") as bf:
-                bf.writelines(lines)
-        except Exception as e:
-            log_debug("backup error: %s" % str(e))
-
-        with open(softcam_path, "w") as f:
-            f.writelines(new_lines)
-
-        log_debug("Cleared %d keys" % removed_count)
-        return True, removed_count, "OK"
-
+        log_debug("Cleared %d keys in %d file(s)" % (removed, nfiles))
+        return True, removed, "OK"
     except Exception as e:
         log_debug("clear error: %s" % str(e))
         return False, 0, "Error: %s" % str(e)
@@ -1750,7 +1587,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.20"
+    PLUGIN_VERSION = "1.0.21"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
