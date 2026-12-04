@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.22
+Online4Tech Feeds Plugin for Enigma2 v1.0.23
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -1541,7 +1541,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.22"
+    PLUGIN_VERSION = "1.0.23"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">

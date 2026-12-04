@@ -44,19 +44,45 @@ LOG_FILE = "/tmp/Online4TechFeeds.log"
 
 EMU_KEYWORDS = ("oscam", "ncam", "gcam", "cccam", "mgcamd", "gbox",
                 "wicardd", "doscam", "scam", "rqcamd", "evocamd",
-                "newcs", "mpcs", "hypercam", "oscam-emu", "camd3")
+                "newcs", "mpcs", "hypercam", "oscam-emu", "camd3",
+                "icam", "powercam", "ultracam", "supcam")
 
 STD_DIRS = [
     "/etc/tuxbox/config/oscam-emu",
     "/etc/tuxbox/config/oscam-trunk",
+    "/etc/tuxbox/config/oscam-icam",
+    "/etc/tuxbox/config/oscam-smod",
+    "/etc/tuxbox/config/oscam-stable",
     "/etc/tuxbox/config/oscam",
     "/etc/tuxbox/config/ncam",
     "/etc/tuxbox/config/gcam",
     "/etc/tuxbox/config",
-    "/etc",
+    "/var/tuxbox/config",
     "/usr/keys",
     "/var/keys",
+    "/etc",
 ]
+
+# Parent directories scanned 1-level deep for ANY installed emulator config dir
+# (e.g. /etc/tuxbox/config/oscam-icam, /usr/keys/oscam_atv_emu, /var/tuxbox/config/ncam)
+EMU_SCAN_ROOTS = (
+    "/etc/tuxbox/config",
+    "/var/tuxbox/config",
+    "/usr/keys",
+    "/var/keys",
+)
+
+EMU_MARKER_FILES = (
+    "SoftCam.Key",
+    "oscam.conf",
+    "oscam.server",
+    "ncam.conf",
+    "ncam.server",
+    "gcam.conf",
+    "gcam.server",
+    "CCcam.cfg",
+    "wicardd.conf",
+)
 
 VERSION_FILES = [
     "/tmp/.oscam/oscam.version",
@@ -190,9 +216,62 @@ def _version_file_dir(path):
     return None
 
 
+def _version_files():
+    """Known + dynamically discovered /tmp/.*/*.version files."""
+    files = list(VERSION_FILES)
+    try:
+        for p in glob.glob("/tmp/.*/*.version"):
+            if p not in files:
+                files.append(p)
+    except Exception:
+        pass
+    return files
+
+
+def _server_key_paths(cfg_dir):
+    """Extract any explicit SoftCam.Key path from oscam.server / ncam.server / gcam.server."""
+    found = []
+    for fn in ("oscam.server", "ncam.server", "gcam.server"):
+        sp = os.path.join(cfg_dir, fn)
+        if not os.path.isfile(sp):
+            continue
+        try:
+            with open(sp, "r") as f:
+                for line in f:
+                    low = line.strip()
+                    if not low or low.startswith("#") or low.startswith(";"):
+                        continue
+                    if low.lower().startswith("device") and "=" in low:
+                        val = low.split("=", 1)[1].strip()
+                        if "softcam.key" in val.lower() and os.path.isabs(val):
+                            found.append(val)
+        except Exception:
+            pass
+    return found
+
+
+def _installed_emu_dirs():
+    """Discover ALL installed emulator config directories on the receiver."""
+    found = []
+    for root in EMU_SCAN_ROOTS:
+        if not os.path.isdir(root):
+            continue
+        try:
+            for name in sorted(os.listdir(root)):
+                sub = os.path.join(root, name)
+                if not os.path.isdir(sub):
+                    continue
+                if any(os.path.isfile(os.path.join(sub, m)) for m in EMU_MARKER_FILES):
+                    found.append(sub)
+        except Exception:
+            pass
+    return found
+
+
 def config_dirs(emus=None):
     """Ordered, de-duplicated config dirs: the running emu's own dir
-    first (the place its SoftCam.Key is really read from)."""
+    first (the place its SoftCam.Key is really read from), followed by
+    all installed emulators' config dirs and standard dirs."""
     dirs = []
     try:
         for e in (emus if emus is not None else running_emus()):
@@ -201,10 +280,11 @@ def config_dirs(emus=None):
                 dirs.append(d)
     except Exception:
         pass
-    for vf in VERSION_FILES:
+    for vf in _version_files():
         d = _version_file_dir(vf)
         if d:
             dirs.append(d)
+    dirs.extend(_installed_emu_dirs())
     dirs.extend(STD_DIRS)
     out = []
     seen = set()
@@ -218,18 +298,24 @@ def config_dirs(emus=None):
 
 def find_key_files(emus=None):
     """All EXISTING SoftCam.Key files (symlinks de-duplicated), the
-    running emulator's file first."""
+    running emulator's file first, including any explicit device path
+    configured in oscam.server / ncam.server / gcam.server."""
     found = []
     seen = set()
-    for d in config_dirs(emus):
-        k = os.path.join(d, "SoftCam.Key")
+
+    def _add(k):
         if not os.path.isfile(k):
-            continue
+            return
         real = os.path.realpath(k)
         if real in seen:
-            continue
+            return
         seen.add(real)
         found.append(k)
+
+    for d in config_dirs(emus):
+        for explicit in _server_key_paths(d):
+            _add(explicit)
+        _add(os.path.join(d, "SoftCam.Key"))
     return found
 
 
@@ -239,24 +325,50 @@ def primary_key_file():
 
 
 def ensure_key_file():
-    """Path of the primary SoftCam.Key; when none exists, create an
-    empty one inside the running emulator's config dir. None when no
-    usable place exists (no running emu / dir missing / not writable)."""
+    """Ensure SoftCam.Key exists in the running emulator's config dir
+    AND in every installed emulator config dir (so switching emulators
+    always has the key ready). Returns the primary SoftCam.Key path."""
     emus = running_emus()
-    files = find_key_files(emus)
-    if files:
-        return files[0]
+    target_dirs = []
     for e in emus:
         d = _config_dir_from_argv(e["argv"])
         if d and os.path.isdir(d):
-            target = os.path.join(d, "SoftCam.Key")
+            target_dirs.append(d)
+    for vf in _version_files():
+        d = _version_file_dir(vf)
+        if d and os.path.isdir(d):
+            target_dirs.append(d)
+    for d in _installed_emu_dirs():
+        if os.path.isdir(d):
+            target_dirs.append(d)
+
+    seen_dirs = set()
+    for d in target_dirs:
+        rd = os.path.realpath(d)
+        if rd in seen_dirs:
+            continue
+        seen_dirs.add(rd)
+        target = os.path.join(d, "SoftCam.Key")
+        if not os.path.isfile(target):
             try:
                 with open(target, "ab"):
                     pass
                 log_debug("created missing %s" % target)
-                return target
             except Exception as ex:
                 log_debug("cannot create %s: %s" % (target, ex))
+
+    files = find_key_files(emus)
+    if files:
+        return files[0]
+    # Fallback: create in /usr/keys if writable
+    if os.path.isdir("/usr/keys"):
+        try:
+            with open(DEFAULT_KEY_FILE, "ab"):
+                pass
+            log_debug("created fallback %s" % DEFAULT_KEY_FILE)
+            return DEFAULT_KEY_FILE
+        except Exception as ex:
+            log_debug("cannot create %s: %s" % (DEFAULT_KEY_FILE, ex))
     return None
 
 
@@ -302,7 +414,7 @@ def _atomic_write(path, data):
                 os.chown(tmp, st.st_uid, st.st_gid)
         except Exception:
             pass
-        os.rename(tmp, real)
+        getattr(os, "replace", os.rename)(tmp, real)
         return
     except Exception as e:
         try:
@@ -491,12 +603,13 @@ def _wait_gone(pids, timeout_s, step=0.02):
     return time.time() - start
 
 
-def _wait_up(exes, timeout_s, step=0.03):
+def _wait_up(exes, timeout_s, step=0.03, exclude_pids=None):
     wanted = set(exes)
+    old = set(exclude_pids or ())
     start = time.time()
     while time.time() - start < timeout_s:
         for e in running_emus():
-            if e["exe"] in wanted:
+            if e["exe"] in wanted and e["pid"] not in old:
                 return time.time() - start
         time.sleep(step)
     return time.time() - start
@@ -599,7 +712,8 @@ def _restart_emulator_locked(term_wait, kill_wait, up_wait):
             except Exception:
                 pass
     if started:
-        log_debug("restart_emulator: up after %.2fs" % _wait_up(started, up_wait))
+        log_debug("restart_emulator: up after %.2fs" % _wait_up(
+            started, up_wait, exclude_pids=pids))
     return bool(started)
 
 
@@ -631,14 +745,25 @@ class RestartJob(object):
 
 
 _replay_state = {"timer": None, "job": None, "ref": None, "session": None,
-                 "settle": 0.35, "on_done": None, "up_at": None}
+                 "settle": 0.80, "on_done": None, "up_at": None}
 
 
-def restart_and_replay(session, ref=None, settle_ms=350, on_done=None,
+def _force_retune(session, ref):
+    """Force Enigma2 to re-tune `ref` and re-send the PMT to the softcam.
+    Calling playService(ref) alone on an already-playing service is a no-op
+    on most Enigma2 images, so stopService() is called first."""
+    try:
+        session.nav.stopService()
+    except Exception:
+        pass
+    session.nav.playService(ref)
+
+
+def restart_and_replay(session, ref=None, settle_ms=800, on_done=None,
                        timeout_s=8.0):
-    """Restart the emulator in the background and re-tune `ref` (default:
-    the service playing now) as soon as it is up -- but only if that
-    service is still the one on screen. GUI never blocks."""
+    """Restart the emulator in the background and force re-tune `ref`
+    (default: the service playing now) as soon as it is up and settled --
+    but only if that service is still the one on screen. GUI never blocks."""
     try:
         from enigma import eTimer
     except Exception:
@@ -688,12 +813,12 @@ def restart_and_replay(session, ref=None, settle_ms=350, on_done=None,
                 return
             except Exception:
                 pass
-        # emu is up (or restart failed): re-tune so dvbapi re-sends the PMT
+        # emu is up (or restart failed): force re-tune so dvbapi re-sends the PMT
         try:
             if job.restarted and _same_service():
-                log_debug("restart_and_replay: re-tune after %.2fs" %
+                log_debug("restart_and_replay: force re-tune after %.2fs" %
                           (time.time() - started))
-                session.nav.playService(ref)
+                _force_retune(session, ref)
         except Exception as e:
             log_debug("restart_and_replay retune err: %s" % e)
         cb = st["on_done"]

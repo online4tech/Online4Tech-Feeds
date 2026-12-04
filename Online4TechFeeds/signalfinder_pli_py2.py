@@ -951,23 +951,22 @@ class _KeyPusher(object):
             # fallback pusher path restarts. A failed restart is
             # logged, never fatal — the retune below still runs.
             try:
-                # v1.0.21: background restart (GUI stays alive) and the
-                # service is re-tuned the moment the emu is up. Skipped
-                # when it was already started right after the key write.
                 if _restart_started[0]:
                     restarted = True
                 else:
                     restarted = _sk.restart_and_replay(session) is not None
                 log_debug("restart_after_close: emu restart=%s" % str(restarted))
             except Exception as e:
+                restarted = False
                 log_debug("restart_after_close: restart err: %s" % str(e))
 
             try:
                 if hasattr(session, 'nav') and session.nav:
                     ref = session.nav.getCurrentlyPlayingServiceReference()
                     if ref:
-                        session.nav.playService(ref)
-                        log_debug("service re-tuned OK")
+                        if not restarted:
+                            _sk._force_retune(session, ref)
+                            log_debug("service re-tuned OK")
 
                         # ⭐ ذخیره Service Reference برای M3U
                         try:
@@ -1327,20 +1326,6 @@ def open_feed_fast(session, feed, on_zapped=None):
                             log_debug("fast open: pre-zap write FAILED — pusher fallback (emu restart will follow)")
                 except Exception as e:
                     log_debug("fast open pre-zap key err: %s" % str(e))
-            # v1.0.21: the emulator only reads SoftCam.Key at start-up, so a
-            # NEW / CHANGED key needs an emu restart. It now runs in a
-            # background thread while we zap, and the service is re-tuned
-            # the moment the emu is up (no GUI freeze, no manual restart).
-            # No restart when the key was already there and loaded.
-            if key_pre_written:
-                try:
-                    if _sk.LAST_CHANGED or _sk.emu_needs_reload():
-                        log_debug("fast open: key new/changed or emu older than key -> background emu restart")
-                        _sk.restart_and_replay(session, first)
-                    else:
-                        log_debug("fast open: key already loaded, no restart needed")
-                except Exception as e:
-                    log_debug("fast open emu restart err: %s" % str(e))
             try:
                 session.nav.playService(first)
             except Exception as e:
@@ -1348,6 +1333,20 @@ def open_feed_fast(session, feed, on_zapped=None):
                 session.open(MessageBox, "Zap failed",
                              MessageBox.TYPE_ERROR, timeout=8)
                 return
+            # v1.0.23: zap FIRST so the tuner locks and `first` is the active
+            # service, then restart the emulator in the background if the key
+            # was newly written/changed (or emu started before the key file).
+            # restart_and_replay waits for the new emu PID + settle and calls
+            # stopService() + playService(first) so the channel opens immediately.
+            if key_pre_written:
+                try:
+                    if _sk.LAST_CHANGED or _sk.emu_needs_reload():
+                        log_debug("fast open: key new/changed or emu older than key -> background emu restart + force retune")
+                        _sk.restart_and_replay(session, first)
+                    else:
+                        log_debug("fast open: key already loaded, no restart needed")
+                except Exception as e:
+                    log_debug("fast open emu restart err: %s" % str(e))
             # v1.0.10: always record the service reference (M3U /
             # web player) after a successful zap, in BOTH branches.
             # The web player reads /media/hdd/Online4TechFeeds_services.json;
