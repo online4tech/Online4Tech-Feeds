@@ -96,9 +96,9 @@ DEFAULT_KEY_FILE = "/usr/keys/SoftCam.Key"
 # (i.e. the emulator has to reload its keys).
 LAST_CHANGED = False
 
-# "F 1A2B3C4D 00 0123456789ABCDEF"  (kind, id, slot, 16-hex CW)
+# "F 1A2B3C4D 00 0123456789ABCDEF" or "F 1A2B3C4D 00000000 01 23 45 67 89 AB CD EF"
 _KEY_RE = re.compile(
-    br"^\s*([A-Za-z])\s+([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)\s+([0-9A-Fa-f]{16})(?![0-9A-Fa-f])")
+    br"^\s*([A-Za-z])\s+([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)\s+((?:[0-9A-Fa-f]{2}\s*){8})(?![0-9A-Fa-f])")
 
 
 def log_debug(msg):
@@ -375,13 +375,20 @@ def ensure_key_file():
 # ============================================================
 # Key writing
 # ============================================================
+def _norm_cw_bytes(raw_cw):
+    return re.sub(br"\s+", b"", raw_cw).upper()
+
+
 def parse_key_line(keystr):
     """'F 1A2B3C4D 00 0123456789ABCDEF' -> (kind, id, slot, cw) or None."""
     m = _KEY_RE.match(_b(keystr))
     if not m:
         return None
+    cw = _norm_cw_bytes(m.group(4))
+    if len(cw) != 16:
+        return None
     return (m.group(1).upper(), m.group(2).upper(),
-            int(m.group(3), 16), m.group(4).upper())
+            int(m.group(3), 16), cw)
 
 
 def _same_id(a, b):
@@ -442,7 +449,7 @@ def _upsert_file(path, new_key, new_line_text):
         if not m:
             continue
         cur = (m.group(1).upper(), m.group(2).upper(),
-               int(m.group(3), 16), m.group(4).upper())
+               int(m.group(3), 16), _norm_cw_bytes(m.group(4)))
         if _same_id(cur, new_key):
             hits.append((i, cur[3]))
 

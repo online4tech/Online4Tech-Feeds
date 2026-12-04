@@ -26,6 +26,7 @@ import json
 import threading
 import socket
 import time
+from datetime import datetime
 
 try:
     from urllib import quote, unquote, urlencode
@@ -168,6 +169,83 @@ def parse_feed_line(line, idx=0):
     except Exception:
         return None
 
+FEED_MAX_AGE_HOURS = 12
+
+
+def _parse_feed_dt(dt_str):
+    s = (dt_str or "").strip()
+    if not s:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(s, fmt)
+        except Exception:
+            continue
+    return None
+
+
+def filter_expired_feed_lines(lines, max_age_hours=FEED_MAX_AGE_HOURS, now=None):
+    """Drop feeds older than 12h unless repeated within that window."""
+    if not lines:
+        return []
+    max_age_sec = float(max_age_hours) * 3600.0
+    parsed = []
+    valid_dts = []
+    for line in lines:
+        parts = [p.strip() for p in str(line).split("=")]
+        dt = _parse_feed_dt(parts[8] if len(parts) > 8 else "")
+        if dt is not None:
+            valid_dts.append(dt)
+        fp = parts[0].split() if parts else []
+        pos = fp[0] if len(fp) > 0 else ""
+        freq = fp[1] if len(fp) > 1 else ""
+        pol = fp[2].upper() if len(fp) > 2 else ""
+        sr = fp[3] if len(fp) > 3 else ""
+        cw = re.sub(r'[^0-9A-Fa-f]', '', parts[1] if len(parts) > 1 else "").upper()
+        fid = parts[5].strip() if len(parts) > 5 else ""
+        if not fid:
+            fid = parts[4].strip() if len(parts) > 4 else ""
+        if "4:2" in fid or "HD" in fid or "1920" in fid:
+            fid = ""
+        if not fid:
+            fid = parts[2].strip() if len(parts) > 2 else ""
+        id_key = "%s|%s|%s|%s|%s" % (pos, freq, pol, sr, fid)
+        tp_cw_key = ("%s|%s|%s|%s|%s" % (pos, freq, pol, sr, cw)) if cw else ""
+        parsed.append((line, dt, id_key, tp_cw_key))
+    if not valid_dts:
+        return list(lines)
+    newest_dt = max(valid_dts)
+    sys_now = now if now is not None else datetime.now()
+    if abs((sys_now - newest_dt).total_seconds()) <= 86400.0:
+        ref_now = sys_now if sys_now > newest_dt else newest_dt
+    else:
+        ref_now = newest_dt
+    latest_by_id = {}
+    latest_by_tpcw = {}
+    for _line, dt, id_key, tp_cw_key in parsed:
+        if dt is None:
+            continue
+        if id_key and (id_key not in latest_by_id or dt > latest_by_id[id_key]):
+            latest_by_id[id_key] = dt
+        if tp_cw_key and (tp_cw_key not in latest_by_tpcw or dt > latest_by_tpcw[tp_cw_key]):
+            latest_by_tpcw[tp_cw_key] = dt
+    kept = []
+    for line, dt, id_key, tp_cw_key in parsed:
+        if dt is None:
+            kept.append(line)
+            continue
+        best_dt = dt
+        c1 = latest_by_id.get(id_key)
+        if c1 is not None and c1 > best_dt:
+            best_dt = c1
+        c2 = latest_by_tpcw.get(tp_cw_key) if tp_cw_key else None
+        if c2 is not None and c2 > best_dt:
+            best_dt = c2
+        if (ref_now - best_dt).total_seconds() <= max_age_sec:
+            kept.append(line)
+    return kept
+
+
 def load_feeds():
     """Read the feeds list: local file written by plugin.py first,
     fall back to fetching FEEDS_URL directly."""
@@ -190,6 +268,7 @@ def load_feeds():
             lines = [l.strip() for l in text.splitlines() if l.strip()]
         except Exception as e:
             log_debug("feeds fetch error: %s" % str(e))
+    lines = filter_expired_feed_lines(lines, max_age_hours=FEED_MAX_AGE_HOURS)
     feeds = []
     for i, line in enumerate(lines):
         feed = parse_feed_line(line, i)
@@ -451,6 +530,7 @@ def _html_escape(s):
 def generate_player_html():
     ip = get_receiver_ip()
     feeds = load_feeds()
+    services = load_services()
     rows = ""
     if not feeds:
         rows = ("<div class='card no-feeds'>لا توجد فيدات حالياً — افتح إضافة "
@@ -460,6 +540,8 @@ def generate_player_html():
             fmt = feed["format"]
             fmt_class = "fmt422" if fmt == "4:2:2" else "fmt420"
             title = _html_escape(feed["title"] or feed["feed_id"] or "Feed")
+            _sk_found, _sv_found = find_service_for_feed(feed, services)
+            chk_badge = "<span class='chk-badge' title='تم البحث ونزل في قائمة القنوات'>✓</span>" if (_sv_found and _sv_found.get("service_ref")) else ""
             sat = _html_escape(feed["sat"])
             freq_line = _html_escape("%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]))
             fid = _html_escape(feed["feed_id"])
@@ -469,7 +551,7 @@ def generate_player_html():
                         % _html_escape(img)) if img else ""
             rows += (
                 "<div class='card' id='feed-%d'>%s"
-                "<div class='title'>%s</div>"
+                "<div class='title'>%s %s</div>"
                 "<div class='info'>%s | %s</div>"
                 "<div class='info'>%s &nbsp; %s</div>"
                 "<span class='fmt %s'>%s</span>"
@@ -478,7 +560,7 @@ def generate_player_html():
                 "</div>"
                 "<div class='feed-status' id='st-%d'></div>"
                 "</div>"
-            ) % (feed["idx"], img_html, title, sat, freq_line, fid, dt,
+            ) % (feed["idx"], img_html, chk_badge, title, sat, freq_line, fid, dt,
                  fmt_class, fmt, feed["idx"], feed["idx"])
     tpl = """<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -497,6 +579,7 @@ body { background:#0f172a; color:#fff; font-family:'Outfit',-apple-system,Arial,
 .hint b { color:#fbbf24; }
 .card { background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 8px 32px rgba(0,0,0,0.3); }
 .title { color:#10b981; font-size:17px; font-weight:bold; margin-bottom:6px; }
+.chk-badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:#10dc73; color:#fff; font-size:13px; font-weight:900; margin-left:6px; vertical-align:middle; }
 .info { color:#94a3b8; font-size:13px; margin-bottom:4px; direction:ltr; text-align:right; }
 .fmt { display:inline-block; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:bold; margin:6px 0 10px 0; }
 .fmt420 { background:#00e676; color:#000; }
