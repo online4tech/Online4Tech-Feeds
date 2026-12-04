@@ -76,7 +76,7 @@ def _safe_text(value):
         except NameError:
             pass
         if isinstance(value, bytes):
-            return value
+            return value.decode("utf-8", "ignore")
         try:
             return str(value)
         except:
@@ -324,7 +324,7 @@ def _get_orb(session):
             h = "W"
         else:
             h = "E"
-        return ("%d.%d%s") % (orbpos / 10, orbpos % 10, h)
+        return ("%d.%d%s") % (orbpos // 10, orbpos % 10, h)
 
 
 def _clean_cw(cw):
@@ -607,9 +607,18 @@ def save_service_reference(session, feed, service_ref):
                 log_debug("JSON read error: %s" % str(e))
                 services = {}
 
-        feed_key = feed.get("feed_id", "").strip()
-        if not feed_key:
-            feed_key = feed.get("name", "").strip()
+        pos = str(feed.get("position", "") or "").strip()
+        freq = str(feed.get("freq", "") or "").strip()
+        pol = str(feed.get("pol", "") or "").strip().upper()
+        sr = str(feed.get("sr", "") or "").strip()
+        tp = "_".join(x for x in (pos, freq, pol, sr) if x)
+        base_key = (feed.get("feed_id", "") or "").strip()
+        if not base_key:
+            base_key = (feed.get("name", "") or "").strip()
+        if tp and base_key:
+            feed_key = "%s_%s" % (tp, base_key)
+        else:
+            feed_key = base_key or tp
         if not feed_key:
             feed_key = "feed_%s" % datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -703,76 +712,6 @@ def save_service_reference(session, feed, service_ref):
 # ============================================================
 # v59: Restart emulator - subprocess.Popen, no crash, no dup
 # ============================================================
-def _pid_is_gone(pid):
-    """True when a pid no longer exists, or is a zombie waiting to
-    be reaped (os.kill(pid, 0) still answers for zombies, so check
-    /proc/<pid>/stat state == 'Z'). Any read error -> gone."""
-    try:
-        with open("/proc/%d/stat" % pid, "r") as f:
-            stat = f.read()
-        rparen = stat.rfind(")")
-        if rparen != -1:
-            fields = stat[rparen + 2:].split()
-            if fields and fields[0] == "Z":
-                return True
-        return False
-    except Exception:
-        return True
-
-
-def _wait_pids_gone(pids, timeout_s):
-    """Poll every 100 ms until every pid in `pids` is gone.
-    Never waits longer than timeout_s (the old fixed sleep).
-    Returns the seconds actually waited."""
-    start = time.time()
-    deadline = start + timeout_s
-    while True:
-        alive = False
-        for pid in pids:
-            if not _pid_is_gone(pid):
-                alive = True
-                break
-        if not alive:
-            return time.time() - start
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            return time.time() - start
-        time.sleep(0.1 if remaining > 0.1 else remaining)
-
-
-def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
-    """Poll every 100 ms until some /proc process runs one of
-    `exe_paths` with a comm matching an emu keyword (the relaunched
-    EMU is really up). Never waits longer than timeout_s.
-    Returns the seconds actually waited."""
-    wanted = set(exe_paths)
-    start = time.time()
-    deadline = start + timeout_s
-    while True:
-        try:
-            for proc_dir in glob.glob("/proc/[0-9]*"):
-                try:
-                    exe_real = os.readlink(os.path.join(proc_dir, "exe"))
-                except Exception:
-                    continue
-                if exe_real not in wanted:
-                    continue
-                try:
-                    with open(os.path.join(proc_dir, "comm"), "r") as f:
-                        comm = f.read().strip().lower()
-                except Exception:
-                    continue
-                for kw in emu_keywords:
-                    if kw in comm:
-                        return time.time() - start
-        except Exception:
-            pass
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            return time.time() - start
-        time.sleep(0.1 if remaining > 0.1 else remaining)
-
-
 def restart_emulator():
     """Blocking kill + relaunch of the softcam (shared implementation).
     GUI code should use _sk.restart_and_replay() instead."""
@@ -785,6 +724,7 @@ def restart_emulator():
 CAID_BISS = 0x2600
 POLL_MS = 400
 POLL_MAX_TRIES = 75   # same 30 s window at 400 ms
+POLL_MAX_TRIES_WAIT = 750  # 5 min @ 400 ms polls (native ScanSetup/Satfinder wait mode)
 
 
 def _service_has_biss(session):
@@ -1016,17 +956,18 @@ class _KeyPusher(object):
         if self.tries % 5 == 0:
             log_debug("KeyPusher waiting... tries=%d" % self.tries)
 
-        if self.tries > 1:
+        max_tries = POLL_MAX_TRIES_WAIT if self.wait else POLL_MAX_TRIES
+        if self.tries > 1 and not self.wait:
             if not self._is_on_expected_transponder():
                 log_debug("ABORT: wrong transponder")
                 _pusher = None
                 return
 
-        if _service_has_biss(self.session):
+        if _service_has_biss(self.session) and self._is_on_expected_transponder():
             log_debug("BISS CAID found after %d tries" % self.tries)
             _pusher = None
             self._auto_save_and_restart()
-        elif self.tries >= POLL_MAX_TRIES:
+        elif self.tries >= max_tries:
             log_debug("KeyPusher timeout, giving up")
             _pusher = None
         else:
@@ -1045,6 +986,25 @@ class _KeyPusher(object):
 
         if self._is_cw_already_saved():
             log_debug("SKIP: CW already in SoftCam.Key")
+            try:
+                if _sk.emu_needs_reload():
+                    _sk.restart_and_replay(session)
+            except Exception as e:
+                log_debug("emu reload check err: %s" % str(e))
+            try:
+                if hasattr(session, 'nav') and session.nav:
+                    ref = session.nav.getCurrentlyPlayingServiceReference()
+                    if ref:
+                        save_service_reference(session, self.feed, ref.toString())
+            except Exception as e:
+                log_debug("save_service_reference (existing key) err: %s" % str(e))
+            try:
+                if (self.feed or {}).get("format") == "4:2:2":
+                    url = _stream_url_for_current_service(session)
+                    if url:
+                        session.open(Online4TechFeedsStreamScreen, url, self.feed)
+            except Exception as e:
+                log_debug("422 stream screen (existing key) err: %s" % str(e))
             return
 
         softcam = _sk.ensure_key_file() or _find_softcam_key()
@@ -1700,6 +1660,17 @@ def _open_satfinder_with_params(session, feed, feid):
             except:
                 self.online4techfeeds_timer.callback.append(self._online4techfeeds_apply)
             self.online4techfeeds_timer.start(500, False)
+            try:
+                self.onClose.append(self._online4techfeeds_stop_timer)
+            except Exception:
+                pass
+
+        def _online4techfeeds_stop_timer(self):
+            try:
+                if self.online4techfeeds_timer is not None:
+                    self.online4techfeeds_timer.stop()
+            except Exception:
+                pass
 
         def _online4techfeeds_apply(self):
             if self.online4techfeeds_applied:

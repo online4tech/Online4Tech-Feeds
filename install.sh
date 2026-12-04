@@ -5,7 +5,7 @@
 REPO="Online4Tech-Feeds"
 RAW="https://raw.githubusercontent.com/online4tech/$REPO/main"
 PKG="enigma2-plugin-extensions-online4techfeeds"
-FALLBACK_VER="1.0.21"
+FALLBACK_VER="1.0.22"
 DEV="Online4Tech - Ahmed Romeh"
 PHONE="+20 100 669 9169"
 TG="t.me/Online4tech"

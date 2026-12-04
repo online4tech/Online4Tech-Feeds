@@ -17,8 +17,8 @@ BLUE='\033[1;34m'
 CYAN='\033[1;36m'
 NC='\033[0m'
 
-REPO_BASE_URL="https://raw.githubusercontent.com/online4tech/online4Tech/main/downloads"
-PLUGIN_VERSION="1.0.21"
+REPO_BASE_URL="https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/main/downloads"
+PLUGIN_VERSION="1.0.22"
 PLUGIN_DIR="/usr/lib/enigma2/python/Plugins/Extensions/Online4TechFeeds"
 
 info()    { echo -e "${BLUE}[ INFO ]${NC} $1"; }
@@ -135,7 +135,7 @@ case $PY_VER in
         error "Please use an image with Python 3 (for example OpenATV 7.x, OpenBH 5.x or DreamOS 5.x) and try again."
         exit 1
         ;;
-    3.9|3.10|3.11|3.12|3.13|3.14|3.15)
+    3.8|3.9|3.10|3.11|3.12|3.13|3.14|3.15)
         success "Python version: ${YELLOW}$PY_VER${NC}"
         ;;
     *)
@@ -171,8 +171,14 @@ INSTALL_LOG="/tmp/o4t_feeds_install.log"
 
 if [ "$IS_DREAMOS" = true ]; then
     dpkg -i "/tmp/${FILE_NAME}" > "$INSTALL_LOG" 2>&1
-    apt-get install -f -y >> "$INSTALL_LOG" 2>&1
-    INSTALL_RESULT=$?
+    DPKG_RC=$?
+    if [ $DPKG_RC -ne 0 ]; then
+        apt-get install -f -y >> "$INSTALL_LOG" 2>&1
+        dpkg -i "/tmp/${FILE_NAME}" >> "$INSTALL_LOG" 2>&1
+        INSTALL_RESULT=$?
+    else
+        INSTALL_RESULT=0
+    fi
 else
     opkg install --force-reinstall --force-overwrite "/tmp/${FILE_NAME}" > "$INSTALL_LOG" 2>&1
     INSTALL_RESULT=$?

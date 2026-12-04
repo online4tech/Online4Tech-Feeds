@@ -85,9 +85,9 @@ def _free_bytes(path):
 
 
 def get_storage_dir():
-    """Writable storage dir with > 1 MB free. Cached per process."""
+    """Writable storage dir with > 1 MB free. Cached once external storage is found."""
     global _storage_dir_cache
-    if _storage_dir_cache is not None:
+    if _storage_dir_cache is not None and _storage_dir_cache != _PLUGIN_DIR:
         return _storage_dir_cache
     for cand in _STORAGE_CANDIDATES:
         try:
@@ -101,7 +101,6 @@ def get_storage_dir():
             return cand
         except Exception:
             continue
-    _storage_dir_cache = _PLUGIN_DIR
     return _PLUGIN_DIR
 
 

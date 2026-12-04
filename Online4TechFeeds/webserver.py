@@ -82,18 +82,14 @@ def _storage_file(filename):
     return os.path.join(_d, filename)
 
 
-SERVICES_PATH = _storage_file("Online4TechFeeds_services.json")
-FEEDS_PATH = _storage_file("Online4TechFeeds_feeds.txt")
-
-
 def _services_path():
     """Scanned-services JSON in the storage dir (v1.0.14)."""
-    return SERVICES_PATH
+    return _storage_file("Online4TechFeeds_services.json")
 
 
 def _feeds_path():
     """Downloaded feeds.txt copy in the storage dir (v1.0.14)."""
-    return FEEDS_PATH
+    return _storage_file("Online4TechFeeds_feeds.txt")
 # v1.0.20: feeds are back on GitHub raw (off Cloudflare); the Worker
 # stays live as a fallback for older installs.
 FEEDS_URL = "https://o4t-feeds-api.o4t-feeds-mirror.workers.dev/"
@@ -145,6 +141,15 @@ def parse_feed_line(line, idx=0):
             feed_id = parts[4].strip() if len(parts) > 4 else ""
         if "4:2" in feed_id or "HD" in feed_id or "1920" in feed_id:
             feed_id = ""
+        tfield = parts[4] if len(parts) > 4 else ""
+        if "4:2:2" in tfield or "4.2.2" in tfield:
+            fmt = "4:2:2"
+        elif tfield:
+            fmt = "4:2:0"
+        elif "4:2:2" in line or "4.2.2" in line:
+            fmt = "4:2:2"
+        else:
+            fmt = "4:2:0"
         return {
             "idx": idx,
             "position": pos,
@@ -154,7 +159,7 @@ def parse_feed_line(line, idx=0):
             "cw": parts[1] if len(parts) > 1 else "",
             "title": parts[2] if len(parts) > 2 else "",
             "sat": parts[3] if len(parts) > 3 else "",
-            "format": "4:2:2" if "4:2:2" in line else "4:2:0",
+            "format": fmt,
             "feed_id": feed_id,
             "datetime": parts[8] if len(parts) > 8 else "",
             # v1.0.13: 10th field = snapshot URL ("" if none).
@@ -168,8 +173,9 @@ def load_feeds():
     fall back to fetching FEEDS_URL directly."""
     lines = []
     try:
-        if os.path.exists(FEEDS_PATH):
-            with open(FEEDS_PATH, "r") as f:
+        feeds_path = _feeds_path()
+        if os.path.exists(feeds_path):
+            with open(feeds_path, "r") as f:
                 lines = [l.strip() for l in f.read().splitlines() if l.strip()]
     except Exception as e:
         log_debug("feeds file read error: %s" % str(e))
@@ -207,28 +213,57 @@ def load_services():
         log_debug("services read error: %s" % str(e))
     return {}
 
-def feed_key_for(feed):
-    """Reproduce the services.json key from save_service_reference:
-    feed_id (or name) with spaces/slashes replaced and non-word chars
-    turned into underscores, max 80 chars."""
+def _legacy_feed_key_for(feed):
+    """Legacy services.json key (feed_id or title only)."""
     key = (feed.get("feed_id", "") or "").strip()
     if not key:
-        key = (feed.get("title", "") or "").strip()
+        key = (feed.get("title", "") or feed.get("name", "") or "").strip()
     key = key.replace(" ", "_").replace("/", "_")
     key = re.sub(r'[^\w\-]', '_', key)
     return key[:80]
 
+
+def feed_key_for(feed):
+    """Unique services.json key: position_freq_pol_sr + feed_id/title,
+    max 80 chars, so two feeds with the same feed_id on different
+    transponders do not overwrite each other."""
+    pos = str(feed.get("position", "") or "").strip()
+    freq = str(feed.get("freq", "") or "").strip()
+    pol = str(feed.get("pol", "") or "").strip().upper()
+    sr = str(feed.get("sr", "") or "").strip()
+    tp = "_".join(x for x in (pos, freq, pol, sr) if x)
+    base = (feed.get("feed_id", "") or "").strip()
+    if not base:
+        base = (feed.get("title", "") or feed.get("name", "") or "").strip()
+    key = ("%s_%s" % (tp, base)) if (tp and base) else (base or tp)
+    key = key.replace(" ", "_").replace("/", "_")
+    key = re.sub(r'[^\w\-]', '_', key)
+    return key[:80]
+
+
 def find_service_for_feed(feed, services):
     """Return (service_key, service_dict) for a feed, or (None, None).
-    Matches by the services.json key first, then by the feed_id field."""
+    Matches by unique transponder+id key first, then legacy key, then
+    by feed_id+freq."""
     key = feed_key_for(feed)
     if key and key in services:
         return key, services[key]
+    legacy = _legacy_feed_key_for(feed)
+    if legacy and legacy in services:
+        v = services[legacy]
+        if isinstance(v, dict):
+            f_freq = str(feed.get("freq", "") or "").strip()
+            v_freq = str(v.get("freq", "") or "").strip()
+            if not f_freq or not v_freq or f_freq == v_freq:
+                return legacy, v
     fid = (feed.get("feed_id", "") or "").strip()
+    f_freq = str(feed.get("freq", "") or "").strip()
     if fid:
         for k, v in services.items():
             if isinstance(v, dict) and (v.get("feed_id", "") or "").strip() == fid:
-                return k, v
+                v_freq = str(v.get("freq", "") or "").strip()
+                if not f_freq or not v_freq or f_freq == v_freq:
+                    return k, v
     return None, None
 
 def stream_url_for_ref(ref):
@@ -357,7 +392,7 @@ def generate_html():
                     <a href="%s" class="btn btn-vlc-universal">VLC Universal</a>
                 </div>
             </div>
-            """ % (img_html, name, sat, freq, pol, sr, m3u_url, quote(name), raw_stream, vlc_ios, hls_url, vlc_url)
+            """ % (img_html, _html_escape(name), _html_escape(sat), _html_escape(freq), _html_escape(pol), _html_escape(sr), _html_escape(m3u_url), _html_escape(quote(name)), _html_escape(raw_stream), _html_escape(vlc_ios), _html_escape(hls_url), _html_escape(vlc_url))
             
     html += """
     </div>
@@ -410,7 +445,8 @@ def generate_hls(feed_id):
 # ============================================================
 def _html_escape(s):
     return (str(s).replace("&", "&amp;").replace("<", "&lt;")
-               .replace(">", "&gt;").replace('"', "&quot;"))
+               .replace(">", "&gt;").replace('"', "&quot;")
+               .replace("'", "&#39;"))
 
 def generate_player_html():
     ip = get_receiver_ip()
@@ -685,15 +721,19 @@ def _parse_query(request_line):
 # ============================================================
 # /proxy — same-origin relay of the OpenWebif :8001 TS stream
 # ============================================================
+_VALID_REF_RE = re.compile(r'^[0-9A-Fa-f]+(?::[0-9A-Fa-f]*)+$')
+
+
 def _handle_proxy(conn, params):
-    ref = params.get("ref", "")
-    if not ref:
+    ref = params.get("ref", "").strip()
+    if not ref or not _VALID_REF_RE.match(ref):
         _send(conn, "400 Bad Request", "text/plain; charset=utf-8",
-              "missing ref")
+              "invalid or missing ref")
         return
     try:
+        conn.settimeout(None)
         upstream = _http_client.HTTPConnection("127.0.0.1", 8001, timeout=10)
-        upstream.request("GET", "/" + ref)
+        upstream.request("GET", "/" + quote(ref, safe=':'))
         resp = upstream.getresponse()
         if resp.status != 200:
             _send(conn, "502 Bad Gateway", "text/plain; charset=utf-8",
@@ -726,8 +766,12 @@ def _handle_proxy(conn, params):
 # ============================================================
 # Request handler
 # ============================================================
+_CONN_SEM = threading.BoundedSemaphore(20)
+
+
 def _handle(conn):
     try:
+        conn.settimeout(15)
         request = conn.recv(4096).decode('utf-8', 'ignore')
         if not request:
             return
@@ -831,6 +875,10 @@ def _handle(conn):
             conn.close()
         except Exception:
             pass
+        try:
+            _CONN_SEM.release()
+        except Exception:
+            pass
 
 def _server_loop():
     global _running, _server_socket
@@ -844,7 +892,15 @@ def _server_loop():
         while _running:
             try:
                 conn, addr = _server_socket.accept()
-                threading.Thread(target=_handle, args=(conn,)).start()
+                if not _CONN_SEM.acquire(False):
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    continue
+                t = threading.Thread(target=_handle, args=(conn,))
+                t.daemon = True
+                t.start()
             except:
                 pass
     except Exception as e:

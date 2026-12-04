@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.21
+Online4Tech Feeds Plugin for Enigma2 v1.0.22
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -58,8 +58,8 @@ FEEDS_URL = "https://o4t-feeds-api.o4t-feeds-mirror.workers.dev/"
 # Canonical latest-version source: a plain-text file on GitHub
 # (just the version number, e.g. "1.0.14"). The plugin compares it
 # with PLUGIN_VERSION on open and once an hour while open.
-VERSION_URL = "https://raw.githubusercontent.com/online4tech/online4Tech/main/Online4TechFeeds/version.txt"
-DOWNLOADS_BASE_URL = "https://raw.githubusercontent.com/online4tech/online4Tech/main/downloads"
+VERSION_URL = "https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/main/Online4TechFeeds/version.txt"
+DOWNLOADS_BASE_URL = "https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/main/downloads"
 UPDATE_CHECK_TIMEOUT = 5
 BACKUP_DIR_NAME = "Online4TechFeeds_backup"
 BACKUP_VERSION_FILE = "version.txt"
@@ -154,17 +154,31 @@ RESTART_FLAG = "/tmp/online4techfeeds_need_restart"
 # itself once his bind-mount is in place). M3U, services JSON
 # and the feeds.txt copy all live in this ONE directory, so the
 # plugin, the webserver and the favourites always agree.
-try:
-    M3U_DIR = favorites.get_storage_dir() if favorites is not None else "/media/hdd"
-except Exception:
-    M3U_DIR = "/media/hdd"
+def _get_m3u_dir():
+    try:
+        if favorites is not None:
+            return favorites.get_storage_dir()
+    except Exception:
+        pass
+    return "/media/hdd"
+
+
+def _get_services_path():
+    return os.path.join(_get_m3u_dir(), "Online4TechFeeds_services.json")
+
+
+def _get_feeds_file():
+    return os.path.join(_get_m3u_dir(), "Online4TechFeeds_feeds.txt")
+
+
+M3U_DIR = _get_m3u_dir()
 M3U_PREFIX = "Online4TechFeeds_M3U"
 M3U_PATH = os.path.join(M3U_DIR, "Online4TechFeeds_M3U.m3u")
-SERVICES_PATH = os.path.join(M3U_DIR, "Online4TechFeeds_services.json")
+SERVICES_PATH = _get_services_path()
 # Plain-text copy of the downloaded feeds list, for the web player
 # (webserver.py reads it; same order as self.allfeeds so the web
 # /watch?idx=N index matches the on-screen list index).
-FEEDS_FILE = os.path.join(M3U_DIR, "Online4TechFeeds_feeds.txt")
+FEEDS_FILE = _get_feeds_file()
 # Pending Watch request written by the web player (/watch?idx=N).
 # The webserver runs in a thread and must never touch Enigma2
 # session code — the list screen polls this file on the main
@@ -481,12 +495,12 @@ def _install_package(path, dreamos):
 def get_timestamped_m3u_path():
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     filename = "%s_%s.m3u" % (M3U_PREFIX, timestamp)
-    return os.path.join(M3U_DIR, filename)
+    return os.path.join(_get_m3u_dir(), filename)
 
 
 def cleanup_old_m3u_files(keep=3):
     try:
-        pattern = os.path.join(M3U_DIR, "%s_*.m3u" % M3U_PREFIX)
+        pattern = os.path.join(_get_m3u_dir(), "%s_*.m3u" % M3U_PREFIX)
         files = glob.glob(pattern)
         
         if len(files) <= keep:
@@ -521,7 +535,7 @@ def get_last_m3u_path():
 
 def get_all_m3u_files():
     try:
-        pattern = os.path.join(M3U_DIR, "%s*.m3u" % M3U_PREFIX)
+        pattern = os.path.join(_get_m3u_dir(), "%s*.m3u" % M3U_PREFIX)
         files = glob.glob(pattern)
         files.sort(key=lambda x: os.path.getmtime(x), reverse=True)
         return files
@@ -531,8 +545,9 @@ def get_all_m3u_files():
 
 def count_services():
     try:
-        if os.path.exists(SERVICES_PATH):
-            with open(SERVICES_PATH, "r") as f:
+        sp = _get_services_path()
+        if os.path.exists(sp):
+            with open(sp, "r") as f:
                 return len(json.load(f))
     except:
         pass
@@ -541,8 +556,9 @@ def count_services():
 
 def get_json_age_hours():
     try:
-        if os.path.exists(SERVICES_PATH):
-            return (time.time() - os.path.getmtime(SERVICES_PATH)) / 3600.0
+        sp = _get_services_path()
+        if os.path.exists(sp):
+            return (time.time() - os.path.getmtime(sp)) / 3600.0
     except:
         pass
     return 0
@@ -554,76 +570,6 @@ def get_json_age_hours():
 def _find_softcam_key_for_clear():
     # v1.0.21: shared finder -- the running emulator's own SoftCam.Key first.
     return _sk.primary_key_file()
-
-
-def _pid_is_gone(pid):
-    """True when a pid no longer exists, or is a zombie waiting to
-    be reaped (os.kill(pid, 0) still answers for zombies, so check
-    /proc/<pid>/stat state == 'Z'). Any read error -> gone."""
-    try:
-        with open("/proc/%d/stat" % pid, "r") as f:
-            stat = f.read()
-        rparen = stat.rfind(")")
-        if rparen != -1:
-            fields = stat[rparen + 2:].split()
-            if fields and fields[0] == "Z":
-                return True
-        return False
-    except Exception:
-        return True
-
-
-def _wait_pids_gone(pids, timeout_s):
-    """Poll every 100 ms until every pid in `pids` is gone.
-    Never waits longer than timeout_s (the old fixed sleep).
-    Returns the seconds actually waited."""
-    start = time.time()
-    deadline = start + timeout_s
-    while True:
-        alive = False
-        for pid in pids:
-            if not _pid_is_gone(pid):
-                alive = True
-                break
-        if not alive:
-            return time.time() - start
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            return time.time() - start
-        time.sleep(0.1 if remaining > 0.1 else remaining)
-
-
-def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
-    """Poll every 100 ms until some /proc process runs one of
-    `exe_paths` with a comm matching an emu keyword (the relaunched
-    EMU is really up). Never waits longer than timeout_s.
-    Returns the seconds actually waited."""
-    wanted = set(exe_paths)
-    start = time.time()
-    deadline = start + timeout_s
-    while True:
-        try:
-            for proc_dir in glob.glob("/proc/[0-9]*"):
-                try:
-                    exe_real = os.readlink(os.path.join(proc_dir, "exe"))
-                except Exception:
-                    continue
-                if exe_real not in wanted:
-                    continue
-                try:
-                    with open(os.path.join(proc_dir, "comm"), "r") as f:
-                        comm = f.read().strip().lower()
-                except Exception:
-                    continue
-                for kw in emu_keywords:
-                    if kw in comm:
-                        return time.time() - start
-        except Exception:
-            pass
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            return time.time() - start
-        time.sleep(0.1 if remaining > 0.1 else remaining)
 
 
 def _restart_emulator_after_clear():
@@ -1102,7 +1048,7 @@ class Online4TechFeedsM3UManager(Screen):
     
     def _refresh_status(self):
         try:
-            self.has_services = os.path.exists(SERVICES_PATH)
+            self.has_services = os.path.exists(_get_services_path())
             
             self.feeds_count = count_services()
             
@@ -1126,13 +1072,13 @@ class Online4TechFeedsM3UManager(Screen):
             if self.has_m3u:
                 self["status_value"].setText("Files exist")
                 try:
-                    self["status_value"].instance.setForegroundColor(0x00ff88)
+                    self["status_value"].instance.setForegroundColor(gRGB(0x00ff88))
                 except:
                     pass
             else:
                 self["status_value"].setText("No M3U files")
                 try:
-                    self["status_value"].instance.setForegroundColor(0xff4444)
+                    self["status_value"].instance.setForegroundColor(gRGB(0xff4444))
                 except:
                     pass
             
@@ -1193,7 +1139,8 @@ class Online4TechFeedsM3UManager(Screen):
             return
         
         try:
-            with open(SERVICES_PATH, "r") as f:
+            m3u_dir = _get_m3u_dir()
+            with open(_get_services_path(), "r") as f:
                 services = json.load(f)
             
             if not services:
@@ -1201,8 +1148,8 @@ class Online4TechFeedsM3UManager(Screen):
                                   MessageBox.TYPE_ERROR, timeout=5)
                 return
             
-            if not os.path.exists(M3U_DIR):
-                os.makedirs(M3U_DIR)
+            if not os.path.exists(m3u_dir):
+                os.makedirs(m3u_dir)
             
             receiver_ip = self._get_receiver_ip()
             log_debug("receiver_ip = %s" % receiver_ip)
@@ -1263,7 +1210,7 @@ class Online4TechFeedsM3UManager(Screen):
                 "1. Delete Cache\n"
                 "2. Import the new file\n\n"
                 "Old files auto-cleaned (keep 3)" % (
-                    filename, count, M3U_DIR
+                    filename, count, m3u_dir
                 ),
                 MessageBox.TYPE_INFO,
                 timeout=15
@@ -1351,7 +1298,7 @@ class Online4TechFeedsM3UManager(Screen):
         all_files = get_all_m3u_files()
         count = len(all_files)
         
-        has_services = os.path.exists(SERVICES_PATH)
+        has_services = os.path.exists(_get_services_path())
         feeds_count = count_services()
         
         if count == 0 and not has_services:
@@ -1374,7 +1321,7 @@ class Online4TechFeedsM3UManager(Screen):
             "This will reset ALL counters to 0\n"
             "and delete the services.json file.\n\n"
             "This cannot be undone!" % (
-                M3U_DIR, count, feeds_count
+                _get_m3u_dir(), count, feeds_count
             ),
             MessageBox.TYPE_YESNO
         )
@@ -1405,16 +1352,18 @@ class Online4TechFeedsM3UManager(Screen):
                 pass
             
             try:
-                if os.path.exists(M3U_PATH):
-                    os.remove(M3U_PATH)
+                m3u_default = os.path.join(_get_m3u_dir(), "Online4TechFeeds_M3U.m3u")
+                if os.path.exists(m3u_default):
+                    os.remove(m3u_default)
                     deleted_other += 1
             except:
                 pass
             
             try:
-                if os.path.exists(SERVICES_PATH):
-                    os.remove(SERVICES_PATH)
-                    log_debug("SERVICES_PATH deleted: %s" % SERVICES_PATH)
+                sp = _get_services_path()
+                if os.path.exists(sp):
+                    os.remove(sp)
+                    log_debug("SERVICES_PATH deleted: %s" % sp)
                     deleted_other += 1
             except Exception as e:
                 log_debug("delete SERVICES_PATH error: %s" % str(e))
@@ -1494,11 +1443,11 @@ class Online4TechFeedsOptionsBox(Screen):
             % (sc(23), sc(75), sc(899), sc(745)),
             lab("pb_head", 23, 18, 800, 56, 38),
             '<widget name="list" position="%d,%d" size="%d,%d" '
-            'itemHeight="%d" font="Regular;%d" scrollbarMode="showNever" '
+            'itemHeight="%d" font="Regular;%d" scrollbarMode="showOnDemand" '
             'transparent="1" foregroundColor="#ffffff" '
             'backgroundColorSelected="#0b5ea8" '
             'foregroundColorSelected="#ffffff" />'
-            % (sc(43), sc(76), sc(860), sc(300), sc(53), sc(34)),
+            % (sc(43), sc(76), sc(860), sc(440), sc(53), sc(34)),
             # panel info
             '<widget name="pb_line" position="%d,%d" size="%d,%d" '
             'font="Regular;1" transparent="0" backgroundColor="#00aaff" />'
@@ -1569,6 +1518,11 @@ class Online4TechFeedsOptionsBox(Screen):
                 "2": lambda: self.numberPressed(1),
                 "3": lambda: self.numberPressed(2),
                 "4": lambda: self.numberPressed(3),
+                "5": lambda: self.numberPressed(4),
+                "6": lambda: self.numberPressed(5),
+                "7": lambda: self.numberPressed(6),
+                "8": lambda: self.numberPressed(7),
+                "9": lambda: self.numberPressed(8),
             }, -1)
 
     def okPressed(self):
@@ -1587,7 +1541,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.21"
+    PLUGIN_VERSION = "1.0.22"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
@@ -1777,7 +1731,7 @@ class Online4TechFeedsList(Screen):
 
         self["myActionsMap"] = ActionMap(
             ["DirectionActions", "ColorActions", "OkCancelActions",
-             "MenuActions", "HelpActions"],
+             "MenuActions"],
             {
                 "up": self.keyUp,
                 "down": self.keyDown,
@@ -1807,8 +1761,6 @@ class Online4TechFeedsList(Screen):
         self["cb_l3a"] = Label("Version: %s" % self.PLUGIN_VERSION)
         self["cb_l3b"] = Label("GitHub: online4tech / online4Tech")
         self["version_label"] = Label("Online4Tech Feeds v%s" % self.PLUGIN_VERSION)
-        self["title_logo"] = Pixmap()
-        self["bg_select"] = Pixmap()
         self["sel_frame"] = Label("")
         self["sel_fill"] = Label("")
 
@@ -1870,7 +1822,20 @@ class Online4TechFeedsList(Screen):
         # v1.0.14: log the chosen storage dir at start, so the
         # next receiver log proves which path was picked.
         try:
-            log_debug("storage dir: %s (M3U/services/feeds)" % M3U_DIR)
+            log_debug("storage dir: %s (M3U/services/feeds)" % _get_m3u_dir())
+        except Exception:
+            pass
+
+        # Background fetch state (non-blocking UI)
+        self._feeds_fetch_running = False
+        self._feeds_fetch_result = None
+        self._feeds_poll_timer = None
+        self._ver_check_running = False
+        self._ver_check_result = None
+        self._ver_poll_timer = None
+        self._closed = False
+        try:
+            self.onClose.append(self._stop_all_timers)
         except Exception:
             pass
 
@@ -2105,9 +2070,84 @@ class Online4TechFeedsList(Screen):
         self.session.open(Online4TechFeedsM3UManager, parent=self)
 
     def download_feeds(self):
+        if getattr(self, "_closed", False):
+            return
+        if getattr(self, "_feeds_fetch_running", False):
+            log_debug("download_feeds: fetch already in progress")
+            return
         try:
-            log_debug("=== download_feeds START ===")
-            self["label_category"].setText(_("Downloading..."))
+            log_debug("=== download_feeds START (async) ===")
+            self._feeds_fetch_running = True
+            self._feeds_fetch_result = None
+            if not self._o4tfeeds_all:
+                self["label_category"].setText(_("Downloading..."))
+
+            t = threading.Thread(target=self._feeds_fetch_worker)
+            t.daemon = True
+            t.start()
+
+            if self._feeds_poll_timer is None:
+                self._feeds_poll_timer = eTimer()
+                try:
+                    self._feeds_poll_timer.timeout.connect(self._feeds_fetch_poll)
+                except Exception:
+                    self._feeds_poll_timer.callback.append(self._feeds_fetch_poll)
+            self._feeds_poll_timer.start(150, False)
+        except Exception as exc:
+            self._feeds_fetch_running = False
+            log_debug("download_feeds start error: %s" % str(exc))
+
+    def _feeds_fetch_worker(self):
+        try:
+            # v1.0.15: verify=False — wrong receiver clocks break SSL
+            # verification. Runs in a daemon thread so Enigma2 UI never freezes.
+            response = requests.get(FEEDS_URL, timeout=15, verify=False)
+            if response.status_code != 200:
+                self._feeds_fetch_result = {
+                    "ok": False, "status": response.status_code, "error": None
+                }
+            else:
+                self._feeds_fetch_result = {
+                    "ok": True, "text": response.text
+                }
+        except Exception as exc:
+            self._feeds_fetch_result = {
+                "ok": False, "status": None, "error": str(exc)
+            }
+        finally:
+            self._feeds_fetch_running = False
+
+    def _feeds_fetch_poll(self):
+        if getattr(self, "_closed", False):
+            try:
+                if self._feeds_poll_timer is not None:
+                    self._feeds_poll_timer.stop()
+            except Exception:
+                pass
+            return
+        res = getattr(self, "_feeds_fetch_result", None)
+        if res is None:
+            return
+        try:
+            if self._feeds_poll_timer is not None:
+                self._feeds_poll_timer.stop()
+        except Exception:
+            pass
+        self._feeds_fetch_result = None
+        self._apply_downloaded_feeds(res)
+
+    def _apply_downloaded_feeds(self, res):
+        if getattr(self, "_closed", False):
+            return
+        try:
+            if not res.get("ok"):
+                if res.get("status") is not None:
+                    self["label_category"].setText(_("Error: HTTP %s") % res["status"])
+                elif res.get("error"):
+                    log_debug("download error: %s" % res["error"])
+                    if not self._o4tfeeds_all:
+                        self["label_category"].setText(_("Download error"))
+                return
 
             # v1.0.7: remember the previous list + the selected feed
             # so a refresh can detect NEW feeds and keep the selection.
@@ -2127,16 +2167,7 @@ class Online4TechFeedsList(Screen):
             except Exception:
                 prev_sel_key = None
 
-            # v1.0.15: verify=False — see _fetch_remote_version: a
-            # wrong receiver clock breaks SSL verification, which
-            # left the feed list empty ("Downloading..." forever);
-            # the installer already skips it (--no-check-certificate).
-            response = requests.get(FEEDS_URL, timeout=15, verify=False)
-            if response.status_code != 200:
-                self["label_category"].setText(_("Error: HTTP %s") % response.status_code)
-                return
-
-            content = response.text
+            content = res.get("text", "")
             lines = [line.strip() for line in content.splitlines() if line.strip()]
             if not lines:
                 self["label_category"].setText(_("No feeds available"))
@@ -2144,15 +2175,7 @@ class Online4TechFeedsList(Screen):
 
             # v1.0.18: sort by first-seen (when the feed entered OUR
             # list), newest first — a feed added today that carries
-            # an old source dt must still come first (Liam: the
-            # 100.5E feed sat at the top since yesterday while
-            # newer feeds sorted below it). dt is the fallback for
-            # feeds never seen before and the tiebreak.
-            # First-seen is recorded here (every download, so a
-            # feed is stamped the moment it arrives) and pruned to
-            # the current list; the file is written only when it
-            # changed, so the 5-minute auto-refresh costs no disk
-            # write when nothing is new.
+            # an old source dt must still come first.
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             _fs_dirty = False
             try:
@@ -2195,7 +2218,7 @@ class Online4TechFeedsList(Screen):
             # Save a copy for the web player (webserver.py reads it so
             # the web /player list matches the on-screen list, same order).
             try:
-                with open(FEEDS_FILE, "w") as f:
+                with open(_get_feeds_file(), "w") as f:
                     f.write("\n".join(lines) + "\n")
             except Exception as exc:
                 log_debug("feeds file save error: %s" % str(exc))
@@ -2233,9 +2256,6 @@ class Online4TechFeedsList(Screen):
             self.update_list()
             self.update_details()
             if new_keys:
-                # v1.0.19: the popup names the NEWEST new feed
-                # (lines are sorted newest-first, so the first new
-                # line wins) — one popup per refresh.
                 _newest_sat = ""
                 _newest_key = ""
                 try:
@@ -2256,14 +2276,13 @@ class Online4TechFeedsList(Screen):
                 self._notify_new_feeds(len(new_keys), _newest_sat,
                                        _newest_key)
             else:
-                # No new feeds — clear any earlier new-feed banner.
                 try:
                     self["header_text"].setText("Online4Tech Feed Viewer")
                 except Exception:
                     pass
 
         except Exception as exc:
-            log_debug("download error: %s" % str(exc))
+            log_debug("apply feeds error: %s" % str(exc))
 
     def _feed_key_for_line(self, line):
         # v1.0.7: stable feed identity (position+freq+pol+SR+feed_id
@@ -2598,6 +2617,18 @@ class Online4TechFeedsList(Screen):
 
     def update_list(self):
         if not self.allfeeds:
+            self["page_counter"].setText("[0/0]")
+            try:
+                self["sel_frame"].hide()
+                self["sel_fill"].hide()
+            except Exception:
+                pass
+            for i in range(1, 11):
+                self["feed_num_%d" % i].setText("")
+                self["feed_sat_%d" % i].setText("")
+                self["feed_type_%d" % i].setText("")
+                self["feed_freq_%d" % i].setText("")
+                self["feed_id_%d" % i].setText("")
             return
 
         # v1.0.7: refresh the favourite keys (a feed may have been
@@ -2711,9 +2742,13 @@ class Online4TechFeedsList(Screen):
                 self["feed_id_%d" % i].setText("")
 
     def update_details(self):
-        if not self.allfeeds:
-            return
-        if self.current_index >= len(self.allfeeds):
+        if not self.allfeeds or self.current_index >= len(self.allfeeds):
+            self["label_category"].setText(_("No matching feeds"))
+            self["label_satellite"].setText("")
+            self["label_frequency"].setText("")
+            self["label_id"].setText("")
+            self["label_cw"].setText("")
+            self["label_datetime"].setText("")
             return
 
         line = self.allfeeds[self.current_index]
@@ -2758,7 +2793,7 @@ class Online4TechFeedsList(Screen):
         self["label_category"].setText("# " + title)
         self["label_satellite"].setText(sat_label)
         self["label_frequency"].setText("Frequency: %s %s %s" % (freq, pol, sr))
-        if "4:2:2" in line:
+        if self._feed_type_for_line(line) == "4:2:2":
             self["label_id"].setText("ID: %s   [4:2:2 — VLC]" % feed_id)
         else:
             self["label_id"].setText("ID: %s" % feed_id)
@@ -2829,14 +2864,7 @@ class Online4TechFeedsList(Screen):
             self._add_current_favorite()
         except Exception as e:
             log_debug("fast open favourite err: %s" % str(e))
-        try:
-            self._update_check_timer.stop()
-        except Exception:
-            pass
-        try:
-            self._newfeed_timer.stop()
-        except Exception:
-            pass
+        self._stop_all_timers()
         try:
             self.close()
         except Exception as e:
@@ -2925,18 +2953,60 @@ class Online4TechFeedsList(Screen):
     # v1.0.14 automatic plugin updates + rollback
     # ========================================================
     def _check_plugin_update(self, force=False):
-        """Check GitHub for a newer plugin version. Called 3 s after
-        screen open (v1.0.17: deferred so the feed list renders
-        first) and once an hour while open (_auto_refresh).
-        Silent on ANY failure (no internet, timeout, bad content):
-        the plugin must never block or show an error just because
-        the check failed. `force` (Options menu "Check for Plugin
-        Update") always shows the result, even when nothing is new.
-        """
+        """Check GitHub for a newer plugin version in a background thread
+        so the Enigma2 GUI never blocks."""
+        if getattr(self, "_closed", False):
+            return
+        if getattr(self, "_ver_check_running", False):
+            return
+        self._ver_check_running = True
+        self._ver_check_result = None
+
+        def _worker():
+            try:
+                remote = _fetch_remote_version()
+            except Exception:
+                remote = None
+            self._ver_check_result = {"remote": remote, "force": force}
+            self._ver_check_running = False
+
         try:
-            remote = _fetch_remote_version()
+            t = threading.Thread(target=_worker)
+            t.daemon = True
+            t.start()
+            if self._ver_poll_timer is None:
+                self._ver_poll_timer = eTimer()
+                try:
+                    self._ver_poll_timer.timeout.connect(self._ver_check_poll)
+                except Exception:
+                    self._ver_poll_timer.callback.append(self._ver_check_poll)
+            self._ver_poll_timer.start(200, False)
+        except Exception as e:
+            self._ver_check_running = False
+            log_debug("update check thread err: %s" % str(e))
+
+    def _ver_check_poll(self):
+        if getattr(self, "_closed", False):
+            try:
+                if self._ver_poll_timer is not None:
+                    self._ver_poll_timer.stop()
+            except Exception:
+                pass
+            return
+        res = getattr(self, "_ver_check_result", None)
+        if res is None:
+            return
+        try:
+            if self._ver_poll_timer is not None:
+                self._ver_poll_timer.stop()
         except Exception:
-            remote = None
+            pass
+        self._ver_check_result = None
+        self._handle_plugin_update_result(res.get("remote"), res.get("force", False))
+
+    def _handle_plugin_update_result(self, remote, force=False):
+        if getattr(self, "_closed", False):
+            return
         if not remote:
             if force:
                 self.session.open(
@@ -3176,14 +3246,12 @@ class Online4TechFeedsList(Screen):
         log_debug(success_msg)
 
         try:
-            result = _restart_emulator_after_clear()
-            log_debug("Emulator restart after clear: %s" % result)
-            if result:
-                success_msg += "\n\nEmulator restarted."
-            else:
-                success_msg += "\n\nNote: emulator not restarted automatically."
+            job = _sk.restart_and_replay(self.session)
+            log_debug("Emulator restart after clear scheduled (async=%s)" % bool(job))
+            success_msg += "\n\nEmulator restarting in background."
         except Exception as e:
             log_debug("emulator restart error: %s" % str(e))
+            success_msg += "\n\nNote: emulator not restarted automatically."
 
         self.session.open(MessageBox, success_msg,
                           MessageBox.TYPE_INFO, timeout=8)
@@ -3223,7 +3291,7 @@ class Online4TechFeedsList(Screen):
                 "name": parts[2] if len(parts) > 2 else "",
                 "sat": parts[3] if len(parts) > 3 else "",
                 "feed_id": feed_id,
-                "format": "4:2:2" if "4:2:2" in line else "4:2:0",
+                "format": self._feed_type_for_line(line),
                 # v1.0.13: 10th field = live-feed.net snapshot URL
                 # ("" on 9-field lines / feeds without a picture).
                 "image": parts[9].strip() if len(parts) > 9 else "",
@@ -3232,15 +3300,21 @@ class Online4TechFeedsList(Screen):
             log_debug("parse error: %s" % str(e))
             return None
 
+    def _stop_all_timers(self):
+        self._closed = True
+        for attr in ("_update_check_timer", "_newfeed_timer",
+                     "_web_watch_timer", "_auto_refresh_timer",
+                     "_update_poll_timer", "_feeds_poll_timer",
+                     "_ver_poll_timer", "_rollback_timer"):
+            try:
+                t = getattr(self, attr, None)
+                if t is not None:
+                    t.stop()
+            except Exception:
+                pass
+
     def cancel(self):
-        try:
-            self._update_check_timer.stop()
-        except Exception:
-            pass
-        try:
-            self._newfeed_timer.stop()
-        except Exception:
-            pass
+        self._stop_all_timers()
         self.close()
 
 

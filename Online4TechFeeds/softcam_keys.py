@@ -42,8 +42,9 @@ import time
 
 LOG_FILE = "/tmp/Online4TechFeeds.log"
 
-EMU_KEYWORDS = ("oscam", "ncam", "cccam", "mgcamd", "gbox",
-                "wicardd", "camd", "emu", "cam")
+EMU_KEYWORDS = ("oscam", "ncam", "gcam", "cccam", "mgcamd", "gbox",
+                "wicardd", "doscam", "scam", "rqcamd", "evocamd",
+                "newcs", "mpcs", "hypercam", "oscam-emu", "camd3")
 
 STD_DIRS = [
     "/etc/tuxbox/config/oscam-emu",

@@ -77,7 +77,7 @@ def _safe_text(value):
         except NameError:
             pass
         if isinstance(value, bytes):
-            return value
+            return value.decode("utf-8", "ignore")
         try:
             return str(value)
         except:
@@ -239,7 +239,7 @@ def _get_orb(session):
         else:
             if op > 1800: op = 3600 - op; h = "W"
             else: h = "E"
-            return ("%d.%d%s") % (op / 10, op % 10, h)
+            return ("%d.%d%s") % (op // 10, op % 10, h)
     except Exception as e:
         log_debug("_get_orb error: %s" % str(e))
         return "?"
@@ -517,9 +517,18 @@ def save_service_reference(session, feed, service_ref):
                 log_debug("JSON read error: %s" % str(e))
                 services = {}
 
-        feed_key = feed.get("feed_id", "").strip()
-        if not feed_key:
-            feed_key = feed.get("name", "").strip()
+        pos = str(feed.get("position", "") or "").strip()
+        freq = str(feed.get("freq", "") or "").strip()
+        pol = str(feed.get("pol", "") or "").strip().upper()
+        sr = str(feed.get("sr", "") or "").strip()
+        tp = "_".join(x for x in (pos, freq, pol, sr) if x)
+        base_key = (feed.get("feed_id", "") or "").strip()
+        if not base_key:
+            base_key = (feed.get("name", "") or "").strip()
+        if tp and base_key:
+            feed_key = "%s_%s" % (tp, base_key)
+        else:
+            feed_key = base_key or tp
         if not feed_key:
             feed_key = "feed_%s" % datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -613,76 +622,6 @@ def save_service_reference(session, feed, service_ref):
 # ============================================================
 # Restart emulator
 # ============================================================
-def _pid_is_gone(pid):
-    """True when a pid no longer exists, or is a zombie waiting to
-    be reaped (os.kill(pid, 0) still answers for zombies, so check
-    /proc/<pid>/stat state == 'Z'). Any read error -> gone."""
-    try:
-        with open("/proc/%d/stat" % pid, "r") as f:
-            stat = f.read()
-        rparen = stat.rfind(")")
-        if rparen != -1:
-            fields = stat[rparen + 2:].split()
-            if fields and fields[0] == "Z":
-                return True
-        return False
-    except Exception:
-        return True
-
-
-def _wait_pids_gone(pids, timeout_s):
-    """Poll every 100 ms until every pid in `pids` is gone.
-    Never waits longer than timeout_s (the old fixed sleep).
-    Returns the seconds actually waited."""
-    start = time.time()
-    deadline = start + timeout_s
-    while True:
-        alive = False
-        for pid in pids:
-            if not _pid_is_gone(pid):
-                alive = True
-                break
-        if not alive:
-            return time.time() - start
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            return time.time() - start
-        time.sleep(0.1 if remaining > 0.1 else remaining)
-
-
-def _wait_emu_up(exe_paths, emu_keywords, timeout_s):
-    """Poll every 100 ms until some /proc process runs one of
-    `exe_paths` with a comm matching an emu keyword (the relaunched
-    EMU is really up). Never waits longer than timeout_s.
-    Returns the seconds actually waited."""
-    wanted = set(exe_paths)
-    start = time.time()
-    deadline = start + timeout_s
-    while True:
-        try:
-            for proc_dir in glob.glob("/proc/[0-9]*"):
-                try:
-                    exe_real = os.readlink(os.path.join(proc_dir, "exe"))
-                except Exception:
-                    continue
-                if exe_real not in wanted:
-                    continue
-                try:
-                    with open(os.path.join(proc_dir, "comm"), "r") as f:
-                        comm = f.read().strip().lower()
-                except Exception:
-                    continue
-                for kw in emu_keywords:
-                    if kw in comm:
-                        return time.time() - start
-        except Exception:
-            pass
-        remaining = deadline - time.time()
-        if remaining <= 0:
-            return time.time() - start
-        time.sleep(0.1 if remaining > 0.1 else remaining)
-
-
 def restart_emulator():
     """Blocking kill + relaunch of the softcam (shared implementation).
     GUI code should use _sk.restart_and_replay() instead."""
@@ -938,6 +877,25 @@ class _KeyPusher(object):
 
         if self._is_cw_already_saved():
             log_debug("SKIP: CW already in SoftCam.Key")
+            try:
+                if _sk.emu_needs_reload():
+                    _sk.restart_and_replay(session)
+            except Exception as e:
+                log_debug("emu reload check err: %s" % str(e))
+            try:
+                if hasattr(session, 'nav') and session.nav:
+                    ref = session.nav.getCurrentlyPlayingServiceReference()
+                    if ref:
+                        save_service_reference(session, self.feed, ref.toString())
+            except Exception as e:
+                log_debug("save_service_reference (existing key) err: %s" % str(e))
+            try:
+                if (self.feed or {}).get("format") == "4:2:2":
+                    url = _stream_url_for_current_service(session)
+                    if url:
+                        session.open(Online4TechFeedsStreamScreen, url, self.feed)
+            except Exception as e:
+                log_debug("422 stream screen (existing key) err: %s" % str(e))
             return
 
         softcam = _sk.ensure_key_file() or _find_softcam_key()
@@ -1865,7 +1823,7 @@ class Online4TechFeedsFallbackFinder(Screen):
             self["status"].setText("No service found on this transponder")
             self["hint"].setText("GREEN: retry    RED: exit")
             return
-        first = self._first_last_scanned_service()
+        first = _first_last_scanned_service(self.feed)
         if first is None:
             self["status"].setText("Scan OK but no service found")
             self["hint"].setText("GREEN: retry    RED: exit")
@@ -1879,12 +1837,23 @@ class Online4TechFeedsFallbackFinder(Screen):
             self["status"].setText("Zap failed")
             self["hint"].setText("GREEN: retry    RED: exit")
             return
-        cw = self.feed.get('cw', '')
+        try:
+            save_service_reference(self.session, self.feed, first.toString())
+        except Exception as e:
+            log_debug("FallbackFinder save_service_reference err: %s" % str(e))
+        cw = _clean_cw(self.feed.get('cw', ''))
         if cw:
             try:
                 push_key_to_keyadder(self.session, cw, self.feed)
             except Exception as e:
                 log_debug("FallbackFinder push key err: %s" % str(e))
+        elif (self.feed or {}).get("format") == "4:2:2":
+            try:
+                url = _stream_url_for_service_ref(first.toString())
+                if url:
+                    self.session.open(Online4TechFeedsStreamScreen, url, self.feed)
+            except Exception as e:
+                log_debug("FallbackFinder 422 stream screen err: %s" % str(e))
         # close so the feed picture shows fullscreen
         try:
             self.close()
@@ -2423,6 +2392,13 @@ def open_signal_finder(session, feed):
         FEED_POL = pol_int
         FEED_FEID = feid
         FEED_SAT_IDX = sat_idx
+        FEED_ORBPOS = None
+        try:
+            _sl = nimmanager.getSatListForNim(feid)
+            if sat_idx is not None and 0 <= sat_idx < len(_sl):
+                FEED_ORBPOS = _sl[sat_idx][0]
+        except Exception:
+            FEED_ORBPOS = None
 
         SP = eDVBFrontendParametersSatellite
         NO_STREAM = getattr(SP, 'No_Stream_Id_Filter', 0xFFFFFFFF)
@@ -2438,19 +2414,33 @@ def open_signal_finder(session, feed):
                 self.online4techfeeds_feed_data = feed
                 self.online4techfeeds_scan_success = False
                 self._online4techfeeds_ready = False
+                self._online4techfeeds_retries = 0
                 self._online4techfeeds_timer = eTimer()
                 try:
                     self._online4techfeeds_timer.timeout.connect(self._online4techfeeds_apply)
                 except:
                     self._online4techfeeds_timer.callback.append(self._online4techfeeds_apply)
                 self._online4techfeeds_timer.start(300, False)
+                try:
+                    self.onClose.append(self._online4techfeeds_stop_timer)
+                except Exception:
+                    pass
+
+            def _online4techfeeds_stop_timer(self):
+                try:
+                    if self._online4techfeeds_timer is not None:
+                        self._online4techfeeds_timer.stop()
+                except Exception:
+                    pass
 
             def _online4techfeeds_apply(self):
                 if self._online4techfeeds_ready:
                     return
-                if not hasattr(self, 'frontend') or self.frontend is None:
-                    return
-                if not hasattr(self, 'tuner') or self.tuner is None:
+                self._online4techfeeds_retries += 1
+                if not hasattr(self, 'frontend') or self.frontend is None or not hasattr(self, 'tuner') or self.tuner is None:
+                    if self._online4techfeeds_retries >= 40:
+                        self._online4techfeeds_stop_timer()
+                        log_debug("Online4TechFeeds gave up waiting for frontend/tuner")
                     return
 
                 self._online4techfeeds_ready = True
@@ -2461,10 +2451,10 @@ def open_signal_finder(session, feed):
                         try: self.scan_nims.value = str(FEED_FEID)
                         except: pass
 
-                    if FEED_SAT_IDX is not None and hasattr(self, 'scan_satselection'):
+                    if FEED_ORBPOS is not None and hasattr(self, 'scan_satselection'):
                         try:
                             if len(self.scan_satselection) > FEED_FEID:
-                                self.scan_satselection[FEED_FEID].value = FEED_SAT_IDX
+                                self.scan_satselection[FEED_FEID].value = FEED_ORBPOS
                         except: pass
 
                     if hasattr(self, 'scan_type') and self.scan_type:
