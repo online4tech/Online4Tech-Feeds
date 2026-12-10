@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.24
+Online4Tech Feeds Plugin for Enigma2 v1.0.25
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -734,105 +734,105 @@ def get_short_sat_name(sat_str, pos_str):
 # ============================================================
 class Online4TechFeedsContactScreen(Screen):
     skin = '''
-<screen name="Online4TechFeedsContact" position="center,center" size="1400,1080"
-        title="Online4Tech Feeds Contact" flags="wfNoBorder" backgroundColor="#0a0a1a">
+<screen name="Online4TechFeedsContact" position="center,center" size="1200,980"
+        title="Online4Tech Feeds Contact" flags="wfNoBorder" backgroundColor="#090f1d">
 
-    <widget name="line_top" position="50,15" size="1300,5"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
+    <widget name="line_top" position="48,22" size="1104,2"
+            font="Regular;1" transparent="0" backgroundColor="#1e3a5f" />
 
-    <widget name="title" position="0,25" size="1400,60"
-            font="Regular;36" transparent="1" foregroundColor="#00ff88"
-            halign="center" valign="center" />
-
-    <widget name="line_title" position="50,95" size="1300,5"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
-
-    <widget name="dev_label" position="0,110" size="1400,38"
-            font="Regular;24" transparent="1" foregroundColor="#ffff00"
-            halign="center" valign="center" />
-    <widget name="dev_id" position="0,152" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
-            halign="center" valign="center" />
-    <widget name="dev_url" position="0,190" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
+    <widget name="title" position="48,34" size="1104,54"
+            font="Regular;34" transparent="1" foregroundColor="#f8fafc"
             halign="center" valign="center" />
 
-    <widget name="line1" position="250,225" size="900,5"
-            font="Regular;1" transparent="0" backgroundColor="#ff0000" />
+    <widget name="line_title" position="48,98" size="1104,2"
+            font="Regular;1" transparent="0" backgroundColor="#38bdf8" />
 
-    <widget name="main_label" position="0,235" size="1400,38"
-            font="Regular;24" transparent="1" foregroundColor="#ffff00"
+    <widget name="dev_label" position="80,118" size="1040,30"
+            font="Regular;19" transparent="1" foregroundColor="#94a3b8"
             halign="center" valign="center" />
-    <widget name="main_id" position="0,277" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
+    <widget name="dev_id" position="80,150" size="1040,34"
+            font="Regular;25" transparent="1" foregroundColor="#f8fafc"
             halign="center" valign="center" />
-    <widget name="main_url" position="0,315" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
-            halign="center" valign="center" />
-
-    <widget name="line2" position="250,350" size="900,5"
-            font="Regular;1" transparent="0" backgroundColor="#ff0000" />
-
-    <widget name="sup_label" position="0,360" size="1400,38"
-            font="Regular;24" transparent="1" foregroundColor="#ffff00"
-            halign="center" valign="center" />
-    <widget name="sup_id" position="0,402" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
-            halign="center" valign="center" />
-    <widget name="sup_url" position="0,440" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
+    <widget name="dev_url" position="80,186" size="1040,26"
+            font="Regular;19" transparent="1" foregroundColor="#38bdf8"
             halign="center" valign="center" />
 
-    <widget name="line3" position="250,475" size="900,5"
-            font="Regular;1" transparent="0" backgroundColor="#ff0000" />
+    <widget name="line1" position="180,224" size="840,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
 
-    <widget name="feed_label" position="0,485" size="1400,38"
-            font="Regular;24" transparent="1" foregroundColor="#ffff00"
+    <widget name="main_label" position="80,236" size="1040,30"
+            font="Regular;19" transparent="1" foregroundColor="#94a3b8"
             halign="center" valign="center" />
-    <widget name="feed1_id" position="0,527" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
+    <widget name="main_id" position="80,268" size="1040,34"
+            font="Regular;25" transparent="1" foregroundColor="#f8fafc"
             halign="center" valign="center" />
-    <widget name="feed1_url" position="0,565" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
-            halign="center" valign="center" />
-    <widget name="feed2_id" position="0,598" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
-            halign="center" valign="center" />
-    <widget name="feed2_url" position="0,636" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
+    <widget name="main_url" position="80,304" size="1040,26"
+            font="Regular;19" transparent="1" foregroundColor="#38bdf8"
             halign="center" valign="center" />
 
-    <widget name="line4" position="250,670" size="900,5"
-            font="Regular;1" transparent="0" backgroundColor="#ff0000" />
+    <widget name="line2" position="180,342" size="840,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
 
-    <widget name="yt_label" position="0,680" size="1400,38"
-            font="Regular;24" transparent="1" foregroundColor="#ffff00"
+    <widget name="sup_label" position="80,354" size="1040,30"
+            font="Regular;19" transparent="1" foregroundColor="#94a3b8"
             halign="center" valign="center" />
-    <widget name="yt_id" position="0,722" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
+    <widget name="sup_id" position="80,386" size="1040,34"
+            font="Regular;25" transparent="1" foregroundColor="#f8fafc"
             halign="center" valign="center" />
-    <widget name="yt_url" position="0,760" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
-            halign="center" valign="center" />
-
-    <widget name="line5" position="250,795" size="900,5"
-            font="Regular;1" transparent="0" backgroundColor="#ff0000" />
-
-    <widget name="gh_label" position="0,805" size="1400,38"
-            font="Regular;24" transparent="1" foregroundColor="#ffff00"
-            halign="center" valign="center" />
-    <widget name="gh_id" position="0,847" size="1400,34"
-            font="Regular;26" transparent="1" foregroundColor="#00ffff"
-            halign="center" valign="center" />
-    <widget name="gh_url" position="0,885" size="1400,30"
-            font="Regular;20" transparent="1" foregroundColor="#00aaff"
+    <widget name="sup_url" position="80,422" size="1040,26"
+            font="Regular;19" transparent="1" foregroundColor="#38bdf8"
             halign="center" valign="center" />
 
-    <widget name="line_bot" position="50,925" size="1300,5"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
+    <widget name="line3" position="180,460" size="840,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
 
-    <widget name="help" position="0,935" size="1400,30"
-            font="Regular;18" transparent="1" foregroundColor="#dddddd"
+    <widget name="feed_label" position="80,472" size="1040,30"
+            font="Regular;19" transparent="1" foregroundColor="#94a3b8"
+            halign="center" valign="center" />
+    <widget name="feed1_id" position="80,504" size="1040,32"
+            font="Regular;24" transparent="1" foregroundColor="#34d399"
+            halign="center" valign="center" />
+    <widget name="feed1_url" position="80,538" size="1040,26"
+            font="Regular;18" transparent="1" foregroundColor="#38bdf8"
+            halign="center" valign="center" />
+    <widget name="feed2_id" position="80,572" size="1040,32"
+            font="Regular;24" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" />
+    <widget name="feed2_url" position="80,606" size="1040,26"
+            font="Regular;18" transparent="1" foregroundColor="#38bdf8"
+            halign="center" valign="center" />
+
+    <widget name="line4" position="180,644" size="840,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
+
+    <widget name="yt_label" position="80,656" size="1040,30"
+            font="Regular;19" transparent="1" foregroundColor="#94a3b8"
+            halign="center" valign="center" />
+    <widget name="yt_id" position="80,688" size="1040,34"
+            font="Regular;25" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" />
+    <widget name="yt_url" position="80,724" size="1040,26"
+            font="Regular;19" transparent="1" foregroundColor="#38bdf8"
+            halign="center" valign="center" />
+
+    <widget name="line5" position="180,762" size="840,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
+
+    <widget name="gh_label" position="80,774" size="1040,30"
+            font="Regular;19" transparent="1" foregroundColor="#94a3b8"
+            halign="center" valign="center" />
+    <widget name="gh_id" position="80,806" size="1040,34"
+            font="Regular;25" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" />
+    <widget name="gh_url" position="80,842" size="1040,26"
+            font="Regular;19" transparent="1" foregroundColor="#38bdf8"
+            halign="center" valign="center" />
+
+    <widget name="line_bot" position="48,890" size="1104,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
+
+    <widget name="help" position="48,908" size="1104,40"
+            font="Regular;20" transparent="1" foregroundColor="#94a3b8"
             halign="center" valign="center" />
 
 </screen>'''
@@ -977,103 +977,111 @@ class Online4TechFeedsContactScreen(Screen):
 # ============================================================
 class Online4TechFeedsM3UManager(Screen):
     skin = '''
-<screen name="Online4TechFeedsM3UManager" position="center,center" size="1000,780"
-        title="Online4Tech Feeds M3U Manager" flags="wfNoBorder" backgroundColor="#0a0a1a">
+<screen name="Online4TechFeedsM3UManager" position="center,center" size="960,760"
+        title="Online4Tech Feeds M3U Manager" flags="wfNoBorder" backgroundColor="#090f1d">
 
-    <widget name="line_top" position="50,20" size="900,3"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
-    
-    <widget name="title" position="0,35" size="1000,60"
-            font="Regular;36" transparent="1" foregroundColor="#00ff88"
+    <widget name="line_top" position="48,22" size="864,2"
+            font="Regular;1" transparent="0" backgroundColor="#1e3a5f" />
+
+    <widget name="title" position="48,36" size="864,54"
+            font="Regular;34" transparent="1" foregroundColor="#f8fafc"
             halign="center" valign="center" />
-    
-    <widget name="line_title" position="50,105" size="900,3"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
-    
-    <widget name="status_label" position="100,125" size="280,40"
-            font="Regular;22" transparent="1" foregroundColor="#8888aa"
+
+    <widget name="line_title" position="48,100" size="864,2"
+            font="Regular;1" transparent="0" backgroundColor="#38bdf8" />
+
+    <widget name="status_label" position="80,124" size="240,38"
+            font="Regular;22" transparent="1" foregroundColor="#94a3b8"
             halign="left" valign="center" />
-    <widget name="status_value" position="400,125" size="550,40"
-            font="Regular;22" transparent="1" foregroundColor="#00ff88"
-            halign="left" valign="center" />
-    
-    <widget name="feeds_label" position="100,170" size="280,40"
-            font="Regular;22" transparent="1" foregroundColor="#8888aa"
-            halign="left" valign="center" />
-    <widget name="feeds_value" position="400,170" size="550,40"
-            font="Regular;22" transparent="1" foregroundColor="#ffff00"
-            halign="left" valign="center" />
-    
-    <widget name="files_label" position="100,215" size="280,40"
-            font="Regular;22" transparent="1" foregroundColor="#8888aa"
-            halign="left" valign="center" />
-    <widget name="files_value" position="400,215" size="550,40"
-            font="Regular;22" transparent="1" foregroundColor="#00ccff"
-            halign="left" valign="center" />
-    
-    <widget name="lastfile_label" position="100,260" size="280,40"
-            font="Regular;22" transparent="1" foregroundColor="#8888aa"
-            halign="left" valign="center" />
-    <widget name="lastfile_value" position="400,260" size="550,40"
-            font="Regular;20" transparent="1" foregroundColor="#ffaa00"
+    <widget name="status_value" position="340,124" size="540,38"
+            font="Regular;22" transparent="1" foregroundColor="#34d399"
             halign="left" valign="center" />
 
-    <widget name="age_label" position="100,300" size="280,40"
-            font="Regular;22" transparent="1" foregroundColor="#8888aa"
+    <widget name="feeds_label" position="80,170" size="240,38"
+            font="Regular;22" transparent="1" foregroundColor="#94a3b8"
             halign="left" valign="center" />
-    <widget name="age_value" position="400,300" size="550,40"
-            font="Regular;20" transparent="1" foregroundColor="#ff8800"
+    <widget name="feeds_value" position="340,170" size="540,38"
+            font="Regular;22" transparent="1" foregroundColor="#f8fafc"
             halign="left" valign="center" />
-    
-    <widget name="line_info_bot" position="50,350" size="900,3"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
-    
-    <widget name="desc_title" position="0,365" size="1000,40"
-            font="Regular;24" transparent="1" foregroundColor="#ffffff"
+
+    <widget name="files_label" position="80,216" size="240,38"
+            font="Regular;22" transparent="1" foregroundColor="#94a3b8"
+            halign="left" valign="center" />
+    <widget name="files_value" position="340,216" size="540,38"
+            font="Regular;22" transparent="1" foregroundColor="#38bdf8"
+            halign="left" valign="center" />
+
+    <widget name="lastfile_label" position="80,262" size="240,38"
+            font="Regular;22" transparent="1" foregroundColor="#94a3b8"
+            halign="left" valign="center" />
+    <widget name="lastfile_value" position="340,262" size="540,38"
+            font="Regular;20" transparent="1" foregroundColor="#fbbf24"
+            halign="left" valign="center" />
+
+    <widget name="age_label" position="80,308" size="240,38"
+            font="Regular;22" transparent="1" foregroundColor="#94a3b8"
+            halign="left" valign="center" />
+    <widget name="age_value" position="340,308" size="540,38"
+            font="Regular;20" transparent="1" foregroundColor="#cbd5e1"
+            halign="left" valign="center" />
+
+    <widget name="line_info_bot" position="48,360" size="864,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
+
+    <widget name="desc_title" position="48,376" size="864,38"
+            font="Regular;23" transparent="1" foregroundColor="#f1f5f9"
             halign="center" valign="center" />
-    
-    <widget name="desc_green" position="100,415" size="800,38"
-            font="Regular;22" transparent="1" foregroundColor="#00ff88"
+
+    <widget name="desc_green" position="80,424" size="800,36"
+            font="Regular;20" transparent="1" foregroundColor="#34d399"
             halign="left" valign="center" />
-    <widget name="desc_yellow" position="100,463" size="800,38"
-            font="Regular;22" transparent="1" foregroundColor="#ffff00"
+    <widget name="desc_yellow" position="80,466" size="800,36"
+            font="Regular;20" transparent="1" foregroundColor="#fbbf24"
             halign="left" valign="center" />
-    <widget name="desc_blue" position="100,511" size="800,38"
-            font="Regular;22" transparent="1" foregroundColor="#00ccff"
+    <widget name="desc_blue" position="80,508" size="800,36"
+            font="Regular;20" transparent="1" foregroundColor="#38bdf8"
             halign="left" valign="center" />
-    <widget name="desc_red" position="100,559" size="800,38"
-            font="Regular;22" transparent="1" foregroundColor="#ff4444"
+    <widget name="desc_red" position="80,550" size="800,36"
+            font="Regular;20" transparent="1" foregroundColor="#f87171"
             halign="left" valign="center" />
-    
-    <widget name="line_bot" position="50,610" size="900,3"
-            font="Regular;1" transparent="0" backgroundColor="#00aaff" />
-    
-    <widget name="btn_green_bg" position="130,630" size="160,55"
-            font="Regular;1" transparent="0" backgroundColor="#00ff00" />
-    <widget name="btn_green" position="130,630" size="160,55"
-            font="Regular;24" transparent="1" foregroundColor="#000000"
-            halign="center" valign="center" />
-    
-    <widget name="btn_yellow_bg" position="320,630" size="160,55"
-            font="Regular;1" transparent="0" backgroundColor="#ffff00" />
-    <widget name="btn_yellow" position="320,630" size="160,55"
-            font="Regular;24" transparent="1" foregroundColor="#000000"
-            halign="center" valign="center" />
-    
-    <widget name="btn_blue_bg" position="510,630" size="160,55"
-            font="Regular;1" transparent="0" backgroundColor="#00ccff" />
-    <widget name="btn_blue" position="510,630" size="160,55"
-            font="Regular;24" transparent="1" foregroundColor="#000000"
-            halign="center" valign="center" />
-    
-    <widget name="btn_red_bg" position="700,630" size="160,55"
-            font="Regular;1" transparent="0" backgroundColor="#ff0000" />
-    <widget name="btn_red" position="700,630" size="160,55"
-            font="Regular;24" transparent="1" foregroundColor="#000000"
-            halign="center" valign="center" />
-    
-    <widget name="files_list" position="100,705" size="800,60"
-            font="Regular;18" transparent="1" foregroundColor="#cccccc"
+
+    <widget name="line_bot" position="48,600" size="864,1"
+            font="Regular;1" transparent="0" backgroundColor="#1e293b" />
+
+    <ePixmap name="glass_m3u_green" position="110,620" size="170,60"
+             pixmap="''' + plugin_dir + '''/picon/btn_glass_green.png" alphatest="blend" zPosition="0" />
+    <widget name="btn_green_bg" position="110,620" size="170,60"
+            font="Regular;1" transparent="1" />
+    <widget name="btn_green" position="110,620" size="170,60"
+            font="Regular;22" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" zPosition="2" />
+
+    <ePixmap name="glass_m3u_yellow" position="300,620" size="170,60"
+             pixmap="''' + plugin_dir + '''/picon/btn_glass_yellow.png" alphatest="blend" zPosition="0" />
+    <widget name="btn_yellow_bg" position="300,620" size="170,60"
+            font="Regular;1" transparent="1" />
+    <widget name="btn_yellow" position="300,620" size="170,60"
+            font="Regular;22" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" zPosition="2" />
+
+    <ePixmap name="glass_m3u_blue" position="490,620" size="170,60"
+             pixmap="''' + plugin_dir + '''/picon/btn_glass_blue.png" alphatest="blend" zPosition="0" />
+    <widget name="btn_blue_bg" position="490,620" size="170,60"
+            font="Regular;1" transparent="1" />
+    <widget name="btn_blue" position="490,620" size="170,60"
+            font="Regular;22" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" zPosition="2" />
+
+    <ePixmap name="glass_m3u_red" position="680,620" size="170,60"
+             pixmap="''' + plugin_dir + '''/picon/btn_glass_red.png" alphatest="blend" zPosition="0" />
+    <widget name="btn_red_bg" position="680,620" size="170,60"
+            font="Regular;1" transparent="1" />
+    <widget name="btn_red" position="680,620" size="170,60"
+            font="Regular;22" transparent="1" foregroundColor="#f8fafc"
+            halign="center" valign="center" zPosition="2" />
+
+    <widget name="files_list" position="48,695" size="864,50"
+            font="Regular;18" transparent="1" foregroundColor="#64748b"
             halign="center" valign="center" />
 
 </screen>'''
@@ -1163,13 +1171,13 @@ class Online4TechFeedsM3UManager(Screen):
             if self.has_m3u:
                 self["status_value"].setText("Files exist")
                 try:
-                    self["status_value"].instance.setForegroundColor(gRGB(0x00ff88))
+                    self["status_value"].instance.setForegroundColor(gRGB(0x34d399))
                 except:
                     pass
             else:
                 self["status_value"].setText("No M3U files")
                 try:
-                    self["status_value"].instance.setForegroundColor(gRGB(0xff4444))
+                    self["status_value"].instance.setForegroundColor(gRGB(0xf87171))
                 except:
                     pass
             
@@ -1524,35 +1532,35 @@ class Online4TechFeedsOptionsBox(Screen):
         parts = [
             '<screen name="Online4TechFeedsOptionsBox" position="center,center" '
             'size="%d,%d" title="Online4Tech Feeds Options" flags="wfNoBorder" '
-            'backgroundColor="#2b323a">' % (sc(945), sc(840)),
-            # inner black area
+            'backgroundColor="#1e2d45">' % (sc(945), sc(840)),
+            # inner glass card area
             '<widget name="pb_bg" position="%d,%d" size="%d,%d" '
-            'font="Regular;1" transparent="0" backgroundColor="#0b0d10" />'
-            % (sc(6), sc(6), sc(933), sc(828)),
+            'font="Regular;1" transparent="0" backgroundColor="#090f1d" />'
+            % (sc(3), sc(3), sc(939), sc(834)),
             '<widget name="pb_listbg" position="%d,%d" size="%d,%d" '
-            'font="Regular;1" transparent="0" backgroundColor="#12161a" />'
+            'font="Regular;1" transparent="0" backgroundColor="#0e1729" />'
             % (sc(23), sc(75), sc(899), sc(745)),
-            lab("pb_head", 23, 18, 800, 56, 38),
+            lab("pb_head", 28, 18, 800, 52, 34, "#f8fafc"),
             '<widget name="list" position="%d,%d" size="%d,%d" '
             'itemHeight="%d" font="Regular;%d" scrollbarMode="showOnDemand" '
-            'transparent="1" foregroundColor="#ffffff" '
-            'backgroundColorSelected="#0b5ea8" '
+            'transparent="1" foregroundColor="#e2e8f0" '
+            'backgroundColorSelected="#163b6b" '
             'foregroundColorSelected="#ffffff" />'
-            % (sc(43), sc(76), sc(860), sc(440), sc(53), sc(34)),
+            % (sc(43), sc(80), sc(860), sc(435), sc(53), sc(30)),
             # panel info
             '<widget name="pb_line" position="%d,%d" size="%d,%d" '
-            'font="Regular;1" transparent="0" backgroundColor="#00aaff" />'
-            % (sc(43), sc(540), sc(860), max(3, sc(4))),
-            lab("pb_title", 23, 550, 899, 48, 34, "#1e90d6", "center"),
-            lab("pb_dev", 23, 598, 899, 32, 24, "#8b5cf6", "center"),
-            lab("pb_join", 23, 632, 440, 32, 24, "#b0b8c8", "right"),
-            lab("pb_link", 473, 632, 440, 32, 24, "#3b82f6", "left"),
+            'font="Regular;1" transparent="0" backgroundColor="#1e3a5f" />'
+            % (sc(43), sc(536), sc(860), max(2, sc(2))),
+            lab("pb_title", 23, 550, 899, 44, 30, "#f8fafc", "center"),
+            lab("pb_dev", 23, 594, 899, 30, 22, "#94a3b8", "center"),
+            lab("pb_join", 23, 628, 440, 30, 22, "#94a3b8", "right"),
+            lab("pb_link", 473, 628, 440, 30, 22, "#38bdf8", "left"),
             '<widget name="pb_web_border" position="%d,%d" size="%d,%d" '
-            'font="Regular;1" transparent="0" backgroundColor="#f5a623" />'
-            % (sc(190), sc(680), sc(566), sc(48)),
-            lab("pb_web", 191, 681, 564, 46, 26, "#f5a623", "center",
-                bg="#000000"),
-            lab("pb_keys", 23, 780, 899, 40, 20, "#8a929c", "right"),
+            'font="Regular;1" transparent="0" backgroundColor="#2563eb" />'
+            % (sc(190), sc(678), sc(566), sc(48)),
+            lab("pb_web", 191, 679, 564, 46, 24, "#7dd3fc", "center",
+                bg="#0c1a30"),
+            lab("pb_keys", 23, 776, 899, 36, 19, "#64748b", "right"),
             '</screen>',
         ]
         self.skin = "".join(parts)
@@ -1632,184 +1640,172 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.24"
+    PLUGIN_VERSION = "1.0.25"
 
     skinL = '''
-<screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#0a0a1a">
+<screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#070b14">
 
-    <!-- Background Image (Main) -->
+    <!-- Background Image (Glassmorphic Main Layout) -->
     <ePixmap name="bg_main" position="0,0" size="1920,1080" pixmap="''' + plugin_dir + '''/picon/bg_panel.png" alphatest="off" zPosition="-10" />
 
     <!-- Header Clock & Date -->
-    <widget source="global.CurrentTime" render="Label" position="1197,20" size="207,76" font="''' + O4T_CLOCK_FONT + ''';72" transparent="1" foregroundColor="#e8f1f8" halign="right" valign="center" zPosition="3" noWrap="1">
+    <widget source="global.CurrentTime" render="Label" position="1484,24" size="188,58" font="''' + O4T_CLOCK_FONT + ''';52" transparent="1" foregroundColor="#f8fafc" halign="right" valign="center" zPosition="3" noWrap="1">
         <convert type="ClockToText">Format:%H:</convert>
     </widget>
-    <widget source="global.CurrentTime" render="Label" position="1404,20" size="150,76" font="''' + O4T_CLOCK_FONT + ''';72" transparent="1" foregroundColor="#ff5f1f" halign="left" valign="center" zPosition="3" noWrap="1">
+    <widget source="global.CurrentTime" render="Label" position="1672,24" size="188,58" font="''' + O4T_CLOCK_FONT + ''';52" transparent="1" foregroundColor="#38bdf8" halign="left" valign="center" zPosition="3" noWrap="1">
         <convert type="ClockToText">Format:%M</convert>
     </widget>
-    <widget source="global.CurrentTime" render="Label" position="1195,88" size="400,40" font="Regular;22" transparent="1" foregroundColor="#00ffff" halign="center" valign="center">
+    <widget source="global.CurrentTime" render="Label" position="1484,78" size="376,28" font="Regular;19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="3">
         <convert type="ClockToText">Format:%A, %d %B %Y</convert>
     </widget>
 
-    <!-- Logo & Title Area -->
-    <ePixmap name="title_logo" position="340,16" size="320,80" pixmap="''' + plugin_dir + '''/picon/Online4TechFeeds_logo.png" alphatest="on" zPosition="1" />
+    <!-- Logo & Version Pill -->
+    <ePixmap name="title_logo" position="60,26" size="320,80" pixmap="''' + plugin_dir + '''/picon/Online4TechFeeds_logo.png" alphatest="on" zPosition="1" />
+    <widget name="version_label" position="414,44" size="284,44" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#7dd3fc" halign="center" valign="center" zPosition="2" />
 
-    <!-- New-feed popup (v1.0.19) — top of screen, 3 s, non-blocking.
-         Enigma2 cannot do a real blur/glow, so the glow is
-         approximated the way the plugin already does it: a bright
-         cyan border around a dark-navy fill (the same border+fill
-         pair as the channels box cb_border/cb_fill and the preview
-         frame). Hidden by default; shown by _show_newfeed_popup(). -->
-    <widget name="newfeed_border" position="678,16" size="500,64" font="Regular;1" transparent="0" backgroundColor="#00d8ff" zPosition="40" />
-    <widget name="newfeed_fill" position="681,19" size="494,58" font="Regular;1" transparent="0" backgroundColor="#0a1228" zPosition="41" />
-    <widget name="newfeed_sat" position="688,19" size="240,58" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#ffffff" halign="right" valign="center" zPosition="42" />
-    <widget name="newfeed_tag" position="936,19" size="230,58" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#00ff88" halign="left" valign="center" zPosition="42" />
+    <!-- New-feed popup (non-blocking frosted glass toast) -->
+    <widget name="newfeed_border" position="668,26" size="560,64" font="Regular;1" transparent="0" backgroundColor="#38bdf8" zPosition="40" />
+    <widget name="newfeed_fill" position="670,28" size="556,60" font="Regular;1" transparent="0" backgroundColor="#0d1b33" zPosition="41" />
+    <widget name="newfeed_sat" position="680,28" size="280,60" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#f8fafc" halign="right" valign="center" zPosition="42" />
+    <widget name="newfeed_tag" position="968,28" size="248,60" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#34d399" halign="left" valign="center" zPosition="42" />
 
-    <widget name="version_label" position="50,100" size="780,40" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#00ffff" halign="center" valign="center" />
+    <!-- Left Panel (Feed List Card Header) -->
+    <widget name="list_header" position="72,142" size="170,40" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f1f5f9" halign="left" valign="center" zPosition="2" />
+    <widget name="feed_count" position="248,142" size="165,40" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#38bdf8" halign="left" valign="center" zPosition="2" />
+    <widget name="header_text" position="420,142" size="444,40" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="right" valign="center" zPosition="2" />
 
-    <!-- Left Panel (Feed List Header) -->
-    <widget name="list_header" position="60,150" size="200,40" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#00ff88" halign="left" valign="center" />
-    <widget name="feed_count" position="265,150" size="200,40" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffaa00" halign="left" valign="center" />
-    <widget name="header_text" position="470,150" size="350,40" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#00ffff" halign="right" valign="center" />
-
-    <!-- Card Style Feed Rows (1 to 10) - FuryBiss Style Columns -->
-    <!-- Selected row highlight (moves with the selection) -->
-    <widget name="sel_frame" position="53,193" size="774,59" font="Regular;1" transparent="0" backgroundColor="#00d8ff" zPosition="-3" />
-    <widget name="sel_fill" position="56,196" size="768,53" font="Regular;1" transparent="0" backgroundColor="#0f3f9c" zPosition="-2" />
+    <!-- Selected row glass highlight (moves with selection) -->
+    <widget name="sel_frame" position="62,198" size="812,56" font="Regular;1" transparent="0" backgroundColor="#38bdf8" zPosition="-3" />
+    <widget name="sel_fill" position="64,200" size="808,52" font="Regular;1" transparent="0" backgroundColor="#122b4d" zPosition="-2" />
 
     <!-- Row 1 -->
-    <widget name="feed_num_1" position="65,195" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_1" position="138,195" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_1" position="283,195" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_1" position="348,195" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_1" position="520,195" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_1" position="790,208" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_1" position="72,196" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_1" position="142,196" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_1" position="284,196" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_1" position="358,196" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_1" position="538,196" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_1" position="832,211" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 2 -->
-    <widget name="feed_num_2" position="65,255" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_2" position="138,255" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_2" position="283,255" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_2" position="348,255" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_2" position="520,255" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_2" position="790,268" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_2" position="72,256" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_2" position="142,256" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_2" position="284,256" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_2" position="358,256" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_2" position="538,256" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_2" position="832,271" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 3 -->
-    <widget name="feed_num_3" position="65,315" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_3" position="138,315" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_3" position="283,315" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_3" position="348,315" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_3" position="520,315" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_3" position="790,328" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_3" position="72,316" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_3" position="142,316" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_3" position="284,316" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_3" position="358,316" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_3" position="538,316" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_3" position="832,331" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 4 -->
-    <widget name="feed_num_4" position="65,375" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_4" position="138,375" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_4" position="283,375" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_4" position="348,375" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_4" position="520,375" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_4" position="790,388" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_4" position="72,376" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_4" position="142,376" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_4" position="284,376" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_4" position="358,376" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_4" position="538,376" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_4" position="832,391" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 5 -->
-    <widget name="feed_num_5" position="65,435" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_5" position="138,435" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_5" position="283,435" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_5" position="348,435" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_5" position="520,435" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_5" position="790,448" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_5" position="72,436" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_5" position="142,436" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_5" position="284,436" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_5" position="358,436" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_5" position="538,436" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_5" position="832,451" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 6 -->
-    <widget name="feed_num_6" position="65,495" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_6" position="138,495" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_6" position="283,495" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_6" position="348,495" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_6" position="520,495" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_6" position="790,508" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_6" position="72,496" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_6" position="142,496" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_6" position="284,496" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_6" position="358,496" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_6" position="538,496" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_6" position="832,511" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 7 -->
-    <widget name="feed_num_7" position="65,555" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_7" position="138,555" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_7" position="283,555" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_7" position="348,555" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_7" position="520,555" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_7" position="790,568" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_7" position="72,556" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_7" position="142,556" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_7" position="284,556" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_7" position="358,556" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_7" position="538,556" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_7" position="832,571" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 8 -->
-    <widget name="feed_num_8" position="65,615" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_8" position="138,615" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_8" position="283,615" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_8" position="348,615" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_8" position="520,615" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_8" position="790,628" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_8" position="72,616" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_8" position="142,616" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_8" position="284,616" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_8" position="358,616" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_8" position="538,616" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_8" position="832,631" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 9 -->
-    <widget name="feed_num_9" position="65,675" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_9" position="138,675" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_9" position="283,675" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_9" position="348,675" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_9" position="520,675" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_9" position="790,688" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_9" position="72,676" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_9" position="142,676" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_9" position="284,676" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_9" position="358,676" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_9" position="538,676" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_9" position="832,691" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Row 10 -->
-    <widget name="feed_num_10" position="65,735" size="70,55" font="''' + O4T_CLOCK_FONT + ''';27" transparent="1" foregroundColor="#ffff00" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_10" position="138,735" size="140,55" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#00ff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_10" position="283,735" size="64,55" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffffff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_freq_10" position="348,735" size="170,55" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#00bfff" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_10" position="520,735" size="266,55" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_10" position="790,748" size="28,28" alphatest="blend" zPosition="2" />
+    <widget name="feed_num_10" position="72,736" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_sat_10" position="142,736" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_type_10" position="284,736" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_freq_10" position="358,736" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
+    <widget name="feed_id_10" position="538,736" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
+    <widget name="feed_chk_10" position="832,751" size="28,28" alphatest="blend" zPosition="2" />
 
     <!-- Page Counter -->
-    <widget name="page_counter" position="50,798" size="780,50" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#ffff00" halign="center" valign="center" />
+    <widget name="page_counter" position="72,802" size="792,42" font="''' + O4T_CLOCK_FONT + ''';24" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="2" />
 
-    <!-- Bottom Buttons -->
-    <widget name="btn_red_bg" position="50,895" size="140,60" font="Regular;1" transparent="0" backgroundColor="#ff0000" />
-    <widget name="key_red" position="50,895" size="140,60" font="Regular;22" transparent="1" foregroundColor="#000000" halign="center" valign="center" />
+    <!-- Bottom Glassmorphic Buttons (backgrounds rendered in bg_panel.png) -->
+    <widget name="btn_red_bg" position="48,874" size="156,58" font="Regular;1" transparent="1" />
+    <widget name="key_red" position="48,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
 
-    <widget name="btn_green_bg" position="200,895" size="140,60" font="Regular;1" transparent="0" backgroundColor="#00ff00" />
-    <widget name="key_green" position="200,895" size="140,60" font="Regular;22" transparent="1" foregroundColor="#000000" halign="center" valign="center" />
+    <widget name="btn_green_bg" position="219,874" size="156,58" font="Regular;1" transparent="1" />
+    <widget name="key_green" position="219,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
 
-    <widget name="btn_yellow_bg" position="350,895" size="140,60" font="Regular;1" transparent="0" backgroundColor="#ffff00" />
-    <widget name="key_yellow" position="350,895" size="140,60" font="Regular;22" transparent="1" foregroundColor="#000000" halign="center" valign="center" />
+    <widget name="btn_yellow_bg" position="390,874" size="156,58" font="Regular;1" transparent="1" />
+    <widget name="key_yellow" position="390,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
 
-    <widget name="btn_blue_bg" position="500,895" size="140,60" font="Regular;1" transparent="0" backgroundColor="#00ccff" />
-    <widget name="key_blue" position="500,895" size="140,60" font="Regular;22" transparent="1" foregroundColor="#000000" halign="center" valign="center" />
+    <widget name="btn_blue_bg" position="561,874" size="156,58" font="Regular;1" transparent="1" />
+    <widget name="key_blue" position="561,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
 
-    <widget name="btn_m3u_bg" position="650,895" size="140,60" font="Regular;1" transparent="0" backgroundColor="#9933ff" />
-    <widget name="key_m3u" position="650,895" size="140,60" font="Regular;22" transparent="1" foregroundColor="#ffffff" halign="center" valign="center" />
+    <widget name="btn_m3u_bg" position="732,874" size="156,58" font="Regular;1" transparent="1" />
+    <widget name="key_m3u" position="732,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
 
-    <!-- Right Panel (Text over Image) -->
-    <!-- Preview Area -->
-    <widget source="session.VideoPicture" render="Pig" position="970,140" size="800,450" zPosition="30" backgroundColor="transparent" />
-    
-    <!-- Preview Borders (Neon Glow effect) -->
-    <widget name="preview_border_top" position="970,138" size="800,3" font="Regular;1" transparent="0" backgroundColor="#00aaff" zPosition="31" />
-    <widget name="preview_border_bot" position="970,590" size="800,3" font="Regular;1" transparent="0" backgroundColor="#00aaff" zPosition="31" />
-    <widget name="preview_border_left" position="967,138" size="3,456" font="Regular;1" transparent="0" backgroundColor="#00aaff" zPosition="31" />
-    <widget name="preview_border_right" position="1767,138" size="3,456" font="Regular;1" transparent="0" backgroundColor="#00aaff" zPosition="31" />
+    <!-- Right Panel: Video PiG Preview (16:9 inside glass bezel) -->
+    <widget source="session.VideoPicture" render="Pig" position="962,142" size="864,486" zPosition="30" backgroundColor="transparent" />
 
-    <!-- Category Title (Hashtag) -->
-    <widget name="label_category" position="997,637" size="750,35" font="Regular;16" transparent="1" foregroundColor="#ffffff" halign="center" valign="center" zPosition="1" />
+    <!-- Legacy border widgets kept transparent for compatibility -->
+    <widget name="preview_border_top" position="962,142" size="864,1" font="Regular;1" transparent="1" zPosition="31" />
+    <widget name="preview_border_bot" position="962,627" size="864,1" font="Regular;1" transparent="1" zPosition="31" />
+    <widget name="preview_border_left" position="962,142" size="1,486" font="Regular;1" transparent="1" zPosition="31" />
+    <widget name="preview_border_right" position="1825,142" size="1,486" font="Regular;1" transparent="1" zPosition="31" />
 
-    <!-- Info Panel Text -->
-    <widget name="label_satellite" position="860,699" size="1010,35" font="''' + O4T_CLOCK_FONT + ''';30" transparent="1" foregroundColor="#ffffff" halign="center" valign="center" zPosition="1" />
-    <widget name="label_frequency" position="860,750" size="1010,35" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#ffffff" halign="center" valign="center" zPosition="1" />
-    <widget name="label_id" position="860,801" size="1010,35" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#ffffff" halign="center" valign="center" zPosition="1" />
-    <widget name="label_cw" position="860,851" size="1010,35" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#ffffff" halign="center" valign="center" zPosition="1" />
+    <!-- Feed Details Glass Card Text -->
+    <widget name="label_category" position="944,672" size="900,40" font="Regular;22" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="2" />
+    <widget name="label_satellite" position="944,728" size="900,38" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
+    <widget name="label_frequency" position="944,770" size="900,36" font="''' + O4T_CLOCK_FONT + ''';25" transparent="1" foregroundColor="#cbd5e1" halign="center" valign="center" zPosition="2" />
+    <widget name="label_id" position="944,810" size="900,36" font="''' + O4T_CLOCK_FONT + ''';25" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="2" />
+    <widget name="label_cw" position="944,850" size="900,36" font="''' + O4T_CLOCK_FONT + ''';24" transparent="1" foregroundColor="#fbbf24" halign="center" valign="center" zPosition="2" />
+    <widget name="label_datetime" position="944,892" size="900,28" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#64748b" halign="center" valign="center" zPosition="2" />
 
-    <!-- Datetime Info -->
-    <widget name="label_datetime" position="860,927" size="1010,25" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-
-    <!-- Channels box (developer / channels / support) -->
-    <widget name="cb_border" position="960,965" size="810,84" font="Regular;1" transparent="0" backgroundColor="#2f6fbf" zPosition="-3" />
-    <widget name="cb_fill" position="962,967" size="806,80" font="Regular;1" transparent="0" backgroundColor="#0a1228" zPosition="-2" />
-    <widget name="cb_l1a" position="966,969" size="396,26" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#00e5ff" halign="center" valign="center" zPosition="1" />
-    <widget name="cb_l1b" position="1368,969" size="396,26" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#00e5ff" halign="center" valign="center" zPosition="1" />
-    <widget name="cb_l2a" position="966,995" size="396,26" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffaa00" halign="center" valign="center" zPosition="1" />
-    <widget name="cb_l2b" position="1368,995" size="396,26" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ffaa00" halign="center" valign="center" zPosition="1" />
-    <widget name="cb_l3a" position="966,1021" size="396,26" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#ff4d5e" halign="center" valign="center" zPosition="1" />
-    <widget name="cb_l3b" position="1368,1021" size="396,26" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#e8f1f8" halign="center" valign="center" zPosition="1" />
+    <!-- Channels / Info Footer Glass Bar -->
+    <widget name="cb_border" position="916,954" size="956,76" font="Regular;1" transparent="1" zPosition="-3" />
+    <widget name="cb_fill" position="918,956" size="952,72" font="Regular;1" transparent="1" zPosition="-2" />
+    <widget name="cb_l1a" position="936,960" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="2" />
+    <widget name="cb_l1b" position="1396,960" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#38bdf8" halign="right" valign="center" zPosition="2" />
+    <widget name="cb_l2a" position="936,982" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="2" />
+    <widget name="cb_l2b" position="1396,982" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#94a3b8" halign="right" valign="center" zPosition="2" />
+    <widget name="cb_l3a" position="936,1004" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#64748b" halign="left" valign="center" zPosition="2" />
+    <widget name="cb_l3b" position="1396,1004" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#64748b" halign="right" valign="center" zPosition="2" />
 
     <!-- Navigation Help -->
-    <widget name="nav_help" position="50,1025" size="780,40" font="Regular;18" transparent="1" foregroundColor="#dddddd" halign="center" valign="center" zPosition="1" />
+    <widget name="nav_help" position="48,966" size="840,42" font="Regular;18" transparent="1" foregroundColor="#64748b" halign="center" valign="center" zPosition="2" />
 
 </screen>'''
 
@@ -2782,9 +2778,9 @@ class Online4TechFeedsList(Screen):
         try:
             slot = self.current_index - self.page_start
             if 0 <= slot < self.feeds_per_page:
-                row_y = 195 + 60 * slot
-                self["sel_frame"].instance.move(ePoint(53, row_y - 2))
-                self["sel_fill"].instance.move(ePoint(56, row_y + 1))
+                row_y = 196 + 60 * slot
+                self["sel_frame"].instance.move(ePoint(62, row_y + 2))
+                self["sel_fill"].instance.move(ePoint(64, row_y + 4))
                 self["sel_frame"].show()
                 self["sel_fill"].show()
             else:
@@ -2824,9 +2820,9 @@ class Online4TechFeedsList(Screen):
                 
                 feed_type = self._feed_type_for_line(line)
 
-                # 4:2:2 feeds get an orange tag so the user knows the
+                # 4:2:2 feeds get a warm amber tag so the user knows the
                 # picture needs VLC (the receiver cannot decode 4:2:2).
-                type_color = 0xff8800 if feed_type == "4:2:2" else 0xffffff
+                type_color = 0xfb923c if feed_type == "4:2:2" else 0x94a3b8
                 # v1.0.7: mark favourites ("* " + gold) and new feeds
                 # ("NEW " + cyan) in the feed-id column. The "*" is a
                 # star-like mark that the plugin font renders (the ★
@@ -2840,13 +2836,13 @@ class Online4TechFeedsList(Screen):
                     _fkey in self._o4tfeeds_bouquet_keys or
                     _fkey in self._o4tfeeds_fav_keys))
                 if _in_channels:
-                    _id_color_override = 0xffd700
+                    _id_color_override = 0xfbbf24
                 elif _fkey and _fkey in self._o4tfeeds_searched_keys:
-                    # v1.0.18: searched before (opened) — yellow name.
-                    _id_color_override = 0xffff00
+                    # v1.0.18: searched before (opened) — soft yellow name.
+                    _id_color_override = 0xfde047
                 elif _fkey and _fkey in self._o4tfeeds_new_keys:
                     feed_id = "NEW " + feed_id
-                    _id_color_override = 0x00ffff
+                    _id_color_override = 0x38bdf8
                 try:
                     if _in_channels:
                         self["feed_chk_%d" % i].show()
@@ -2856,10 +2852,10 @@ class Online4TechFeedsList(Screen):
                     pass
                 names = ("num", "sat", "type", "freq", "id")
                 if feed_idx == self.current_index:
-                    colors = (0xffff00, 0xa8d0ff, type_color, 0xff8a95, 0x7dffb0)
+                    colors = (0xf8fafc, 0x7dd3fc, type_color, 0xe2e8f0, 0x6ee7b7)
                     num_text = ">[%d]" % (feed_idx + 1)
                 else:
-                    colors = (0xffff00, 0x4da3ff, type_color, 0xff3b4e, 0x00f07f)
+                    colors = (0x94a3b8, 0x38bdf8, type_color, 0xcbd5e1, 0x34d399)
                     num_text = " [%d]" % (feed_idx + 1)
                 # v1.0.7: favourite/new override for the feed-id colour.
                 if _id_color_override is not None:

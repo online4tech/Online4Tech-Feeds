@@ -18,7 +18,7 @@ CYAN='\033[1;36m'
 NC='\033[0m'
 
 REPO_BASE_URL="https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/main/downloads"
-PLUGIN_VERSION="1.0.24"
+PLUGIN_VERSION="1.0.25"
 PLUGIN_DIR="/usr/lib/enigma2/python/Plugins/Extensions/Online4TechFeeds"
 
 info()    { echo -e "${BLUE}[ INFO ]${NC} $1"; }

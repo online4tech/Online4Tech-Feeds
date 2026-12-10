@@ -349,7 +349,332 @@ def stream_url_for_ref(ref):
     return "http://%s:8001/%s" % (get_receiver_ip(), quote(str(ref), safe=''))
 
 # ============================================================
-# Existing services page (unchanged)
+# Shared Glassmorphic Web UI Theme
+# ============================================================
+def _common_web_css():
+    return """
+:root {
+  --bg: #070b14;
+  --surface: rgba(255, 255, 255, 0.04);
+  --surface-hover: rgba(255, 255, 255, 0.065);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-hi: rgba(255, 255, 255, 0.18);
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --dim: #64748b;
+  --sky: #38bdf8;
+  --emerald: #34d399;
+  --amber: #fbbf24;
+  --rose: #f87171;
+  --violet: #a78bfa;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(850px 500px at 15% 5%, rgba(56, 189, 248, 0.12), transparent 70%),
+    radial-gradient(750px 500px at 85% 15%, rgba(16, 185, 129, 0.08), transparent 70%),
+    radial-gradient(800px 600px at 50% 95%, rgba(99, 102, 241, 0.08), transparent 70%),
+    linear-gradient(160deg, #070b14 0%, #0b1222 55%, #080e1b 100%);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Outfit', Tahoma, Arial, sans-serif;
+  padding: 20px 16px 48px;
+  line-height: 1.5;
+}
+.container { max-width: 920px; margin: 0 auto; }
+
+/* Glass Card */
+.glass {
+  background: linear-gradient(165deg, rgba(255,255,255,0.055) 0%, rgba(255,255,255,0.02) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 16px 36px rgba(0,0,0,0.40);
+}
+
+/* Header */
+.topbar {
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand-wrap { display: flex; flex-direction: column; gap: 3px; }
+.brand-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--sky);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.9);
+  display: inline-block;
+}
+.brand-sub { font-size: 13px; color: var(--muted); }
+.brand-sub a { color: var(--sky); text-decoration: none; font-weight: 600; }
+.brand-sub a:hover { text-decoration: underline; }
+
+.nav-pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.url-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  direction: ltr;
+  transition: all 0.2s ease;
+}
+.url-chip:hover { background: rgba(14, 165, 233, 0.20); border-color: rgba(56, 189, 248, 0.5); }
+
+.hint-bar {
+  font-size: 13px;
+  color: var(--muted);
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.hint-bar b { color: var(--amber); font-weight: 600; }
+
+/* Glassmorphic Buttons */
+.btn-group { display: flex; gap: 9px; flex-wrap: wrap; }
+.btn {
+  position: relative;
+  overflow: hidden;
+  flex: 1 1 120px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  background: linear-gradient(165deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.03) 100%);
+  border: 1px solid rgba(255,255,255,0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.26),
+    inset 0 -1px 0 rgba(0,0,0,0.25),
+    0 6px 18px rgba(0,0,0,0.28);
+  transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+.btn::before {
+  content: "";
+  position: absolute;
+  left: 1px; right: 1px; top: 1px; height: 46%;
+  border-radius: 12px 12px 45% 45%;
+  background: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.0) 100%);
+  pointer-events: none;
+}
+.btn:hover {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.34), 0 10px 24px rgba(0,0,0,0.38);
+}
+.btn:active { transform: translateY(0); }
+
+.btn-sm { flex: 0 0 auto; padding: 7px 14px; font-size: 12.5px; border-radius: 11px; }
+.btn-active { border-color: rgba(56, 189, 248, 0.55); background: linear-gradient(165deg, rgba(56, 189, 248, 0.25) 0%, rgba(14, 165, 233, 0.10) 100%); }
+
+.btn-sky {
+  background: linear-gradient(160deg, rgba(14, 165, 233, 0.28) 0%, rgba(3, 105, 161, 0.14) 100%);
+  border-color: rgba(56, 189, 248, 0.42);
+}
+.btn-sky:hover { background: linear-gradient(160deg, rgba(14, 165, 233, 0.40) 0%, rgba(3, 105, 161, 0.22) 100%); border-color: rgba(125, 211, 252, 0.65); }
+
+.btn-emerald {
+  background: linear-gradient(160deg, rgba(16, 185, 129, 0.28) 0%, rgba(4, 120, 87, 0.14) 100%);
+  border-color: rgba(52, 211, 153, 0.42);
+}
+.btn-emerald:hover { background: linear-gradient(160deg, rgba(16, 185, 129, 0.40) 0%, rgba(4, 120, 87, 0.22) 100%); border-color: rgba(110, 231, 183, 0.65); }
+
+.btn-amber {
+  background: linear-gradient(160deg, rgba(245, 158, 11, 0.28) 0%, rgba(180, 83, 9, 0.14) 100%);
+  border-color: rgba(251, 191, 36, 0.42);
+}
+.btn-amber:hover { background: linear-gradient(160deg, rgba(245, 158, 11, 0.40) 0%, rgba(180, 83, 9, 0.22) 100%); border-color: rgba(252, 211, 77, 0.65); }
+
+.btn-rose {
+  background: linear-gradient(160deg, rgba(239, 68, 68, 0.26) 0%, rgba(153, 27, 27, 0.14) 100%);
+  border-color: rgba(248, 113, 113, 0.42);
+}
+.btn-rose:hover { background: linear-gradient(160deg, rgba(239, 68, 68, 0.38) 0%, rgba(153, 27, 27, 0.22) 100%); border-color: rgba(252, 165, 165, 0.65); }
+
+.btn-violet {
+  background: linear-gradient(160deg, rgba(139, 92, 246, 0.26) 0%, rgba(91, 33, 182, 0.14) 100%);
+  border-color: rgba(167, 139, 250, 0.42);
+}
+.btn-violet:hover { background: linear-gradient(160deg, rgba(139, 92, 246, 0.38) 0%, rgba(91, 33, 182, 0.22) 100%); border-color: rgba(196, 181, 253, 0.65); }
+
+.btn-slate {
+  background: linear-gradient(160deg, rgba(148, 163, 184, 0.16) 0%, rgba(51, 65, 85, 0.14) 100%);
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+/* Filter / Toolbar */
+.toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.search-input {
+  flex: 1 1 220px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 9px 14px;
+  color: var(--text);
+  font-size: 13.5px;
+  outline: none;
+  backdrop-filter: blur(12px);
+}
+.search-input::placeholder { color: var(--dim); }
+.search-input:focus { border-color: rgba(56, 189, 248, 0.55); background: rgba(255,255,255,0.06); }
+.filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Feed Cards */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
+@media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+.card {
+  padding: 18px;
+  transition: border-color 0.2s ease, transform 0.18s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card:hover { border-color: var(--border-hi); }
+.snap { width: 100%; height: 170px; object-fit: cover; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); display: block; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.title { font-size: 16px; font-weight: 700; color: var(--text); word-break: break-word; }
+.card .btn-group { margin-top: auto; }
+.feed-status:empty { display: none; }
+.chk-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: rgba(52, 211, 153, 0.20); border: 1px solid rgba(52, 211, 153, 0.55);
+  color: var(--emerald); font-size: 12px; font-weight: 800;
+  margin-inline-end: 6px; vertical-align: middle;
+}
+.badge {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.fmt420 { background: rgba(52, 211, 153, 0.15); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, 0.35); }
+.fmt422 { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.38); }
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  direction: ltr;
+}
+.chip {
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.07);
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.chip-sat { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.22); }
+.feed-status { color: var(--amber); font-size: 12.5px; min-height: 18px; }
+.no-feeds { text-align: center; color: var(--muted); padding: 42px 20px; font-size: 15px; }
+
+/* Player Box */
+#player-box { display: none; padding: 18px; margin-bottom: 18px; }
+#player-box h3 { margin-bottom: 10px; color: var(--text); font-size: 16px; }
+#video { width: 100%; max-height: 480px; background: #03060d; border-radius: 14px; border: 1px solid rgba(255,255,255,0.10); }
+#status-line { color: var(--amber); font-size: 13.5px; margin: 10px 0; min-height: 20px; }
+#msg422 {
+  display: none;
+  background: rgba(245, 158, 11, 0.10);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 14px;
+  padding: 14px;
+  font-size: 13.5px;
+  line-height: 1.8;
+  margin: 10px 0;
+}
+#msg422 b { color: var(--amber); }
+
+/* Toast */
+#toast {
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(16px);
+  background: rgba(15, 23, 42, 0.90);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 999;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+"""
+
+
+def _toast_js():
+    return """
+function showToast(msg) {
+  var t = document.getElementById("toast");
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(function() { t.classList.remove("show"); }, 2200);
+}
+function copyTextValue(val, label) {
+  if (!val) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(val).then(function() {
+      showToast(label || "Copied!");
+    }).catch(function() { _fallbackCopy(val, label); });
+  } else {
+    _fallbackCopy(val, label);
+  }
+}
+function _fallbackCopy(val, label) {
+  var inp = document.createElement("input");
+  inp.value = val;
+  document.body.appendChild(inp);
+  inp.select();
+  try { document.execCommand("copy"); showToast(label || "Copied!"); } catch(e) {}
+  document.body.removeChild(inp);
+}
+"""
+
+
+# ============================================================
+# Services & M3U Exporter page (/)
 # ============================================================
 def generate_html():
     ip = get_receiver_ip()
@@ -359,97 +684,23 @@ def generate_html():
                 services = json.load(f)
         else:
             services = {}
-    except:
+    except Exception:
         services = {}
 
-    html = """<!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="utf-8">
-        <title>Online4Tech Feeds Web Panel</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-            body { background-color: #0f172a; color: #fff; font-family: 'Outfit', -apple-system, Arial, sans-serif; margin: 0; padding: 20px; }
-            .container { max-width: 850px; margin: 0 auto; }
-            
-            /* Header & Branding Section */
-            .header-box { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 25px; margin-bottom: 20px; text-align: center; }
-            
-            /* NEW GRADIENT TITLE */
-            .header-box .brand { 
-                font-size: 32px; 
-                font-weight: 900; 
-                letter-spacing: 1.5px;
-                background: linear-gradient(90deg, #00e676, #0066ff, #ec4899); 
-                -webkit-background-clip: text; 
-                -webkit-text-fill-color: transparent; 
-                text-shadow: 0 0 15px rgba(0, 230, 118, 0.2);
-                margin-bottom: 8px; 
-            }
-            
-            .header-box .dev { color: #8b5cf6; font-size: 14px; margin-bottom: 15px; }
-            .header-box .url-box { background: #000; color: #fbbf24; padding: 10px 15px; border-radius: 8px; font-family: monospace; font-size: 15px; display: inline-block; border: 1px dashed #fbbf24; }
-            .header-box .channel { color: #3b82f6; text-decoration: none; font-weight: bold; }
-            .header-box .channel:hover { text-decoration: underline; }
-
-            .card { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 20px; margin-bottom: 15px; box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
-            .title { color: #10b981; font-size: 18px; font-weight: bold; margin-bottom: 8px; }
-            .info { color: #94a3b8; font-size: 14px; margin-bottom: 15px; }
-            
-            .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
-            .btn { flex: 1; text-align: center; padding: 10px; border-radius: 8px; font-weight: bold; text-decoration: none; font-size: 13px; transition: 0.2s; min-width: 100px; cursor: pointer; border: none; display: flex; align-items: center; justify-content: center;}
-            
-            /* Vibrant Colors */
-            .btn-m3u { background: #0066ff; color: #fff; } /* Vibrant Blue */
-            .btn-m3u:hover { background: #0052cc; }
-            
-            .btn-copy { background: #ff0033; color: #fff; } /* Vibrant Red */
-            .btn-copy:hover { background: #cc0029; }
-            
-            .btn-vlc-ios { background: #ff8800; color: #000; } /* Vibrant Orange */
-            .btn-vlc-ios:hover { background: #cc6d00; }
-            
-            .btn-apple { background: #ffffff; color: #000; } /* Pure White */
-            .btn-apple:hover { background: #e5e5e5; }
-            
-            .btn-vlc-universal { background: #00e676; color: #000; } /* Neon Green */
-            .btn-vlc-universal:hover { background: #00b85e; }
-            
-            .no-feeds { text-align: center; color: #ef4444; margin-top: 50px; font-size: 18px; }
-            .snap { width: 100%%; max-height: 180px; object-fit: cover; border-radius: 10px; margin-bottom: 12px; display: block; }
-        </style>
-    </head>
-    <body>
-    <div class="container">
-        
-        <!-- HEADER / BRANDING -->
-        <div class="header-box">
-            <div class="brand">Online4Tech Feeds Panel</div>
-            <div class="dev">Developed by Online4Tech — أحمد رميح</div>
-            <div style="margin-bottom: 10px; font-size: 13px; color: #94a3b8;">
-                Join our Telegram Channel:<br>
-                <a href="https://t.me/Online4tech" class="channel" target="_blank">https://t.me/Online4tech</a>
-            </div>
-            <div class="url-box">
-                Web Access: http://%s:8776
-            </div>
-        </div>
-
-        <h2 style="text-align: center; margin-bottom: 20px; color: #94a3b8; font-size: 16px;">Live Feeds & M3U Exporter</h2>
-    """ % ip
-    
+    cards_html = ""
     if not services:
-        html += "<div class='card no-feeds'>No feeds found. Scan some feeds on receiver!</div>"
+        cards_html = "<div class='glass no-feeds'>No scanned feeds yet. Scan a feed on your receiver first.</div>"
     else:
+        items_html = []
         for key, data in services.items():
             ref = data.get("service_ref", "")
-            if not ref: continue
+            if not ref:
+                continue
             name = data.get("display_name", "").strip() or data.get("feed_id", "").strip() or data.get("name", key)
             sat = data.get("sat", "")
             freq = data.get("freq", "")
             pol = data.get("pol", "")
             sr = data.get("sr", "")
-            
             img = data.get("image", "")
             img_html = ("<img class='snap' loading='lazy' src='%s' alt=''>" % _html_escape(img)) if img else ""
             m3u_url = "/m3u?id=%s" % quote(key)
@@ -457,38 +708,79 @@ def generate_html():
             raw_stream = "http://%s:8001/%s" % (ip, quote(str(ref), safe=''))
             vlc_url = "vlc://http://%s:8001/%s" % (ip, quote(str(ref), safe=''))
             vlc_ios = "vlc-x-callback://x-callback-url/stream?url=http://%s:8001/%s" % (ip, quote(str(ref), safe=''))
-            
-            html += """
-            <div class="card">
+
+            items_html.append("""
+            <div class="glass card">
                 %s
-                <div class="title">%s</div>
-                <div class="info">Sat: %s | Freq: %s %s %s</div>
+                <div class="card-head">
+                    <div class="title">%s</div>
+                    <span class="badge fmt420">LIVE</span>
+                </div>
+                <div class="meta">
+                    <span class="chip chip-sat">%s</span>
+                    <span class="chip">%s %s %s</span>
+                </div>
                 <div class="btn-group">
-                    <a href="%s" class="btn btn-m3u" download="%s.m3u">Download M3U</a>
-                    <button onclick="copyLink('%s')" class="btn btn-copy">Copy Stream Link</button>
-                    <a href="%s" class="btn btn-vlc-ios">VLC for iOS</a>
-                    <a href="%s" class="btn btn-apple" target="_blank">Apple TV (HLS)</a>
-                    <a href="%s" class="btn btn-vlc-universal">VLC Universal</a>
+                    <a href="%s" class="btn btn-sky" download="%s.m3u">Download M3U</a>
+                    <button onclick="copyLink('%s')" class="btn btn-rose">Copy Stream</button>
+                    <a href="%s" class="btn btn-amber">VLC iOS</a>
+                    <a href="%s" class="btn btn-slate" target="_blank">Apple TV</a>
+                    <a href="%s" class="btn btn-emerald">VLC Universal</a>
                 </div>
             </div>
-            """ % (img_html, _html_escape(name), _html_escape(sat), _html_escape(freq), _html_escape(pol), _html_escape(sr), _html_escape(m3u_url), _html_escape(quote(name)), _html_escape(raw_stream), _html_escape(vlc_ios), _html_escape(hls_url), _html_escape(vlc_url))
-            
-    html += """
+            """ % (
+                img_html,
+                _html_escape(name),
+                _html_escape(sat or "SAT"),
+                _html_escape(freq), _html_escape(pol), _html_escape(sr),
+                _html_escape(m3u_url), _html_escape(quote(name)),
+                _html_escape(raw_stream),
+                _html_escape(vlc_ios),
+                _html_escape(hls_url),
+                _html_escape(vlc_url),
+            ))
+        if items_html:
+            cards_html = "<div class='grid'>" + "".join(items_html) + "</div>"
+        else:
+            cards_html = "<div class='glass no-feeds'>No scanned feeds yet. Scan a feed on your receiver first.</div>"
+
+    tpl = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Online4Tech Feeds — Panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>__CSS__</style>
+</head>
+<body>
+<div class="container">
+  <div class="glass topbar">
+    <div class="topbar-row">
+      <div class="brand-wrap">
+        <div class="brand-title"><span class="brand-dot"></span> Online4Tech Feeds</div>
+        <div class="brand-sub">Developed by أحمد رميح &middot; <a href="https://t.me/Online4tech" target="_blank">@Online4tech</a></div>
+      </div>
+      <div class="nav-pills">
+        <a href="/player" class="btn btn-sm btn-sky">Web Player</a>
+        <a href="/" class="btn btn-sm btn-active">M3U &amp; Streams</a>
+        <button class="url-chip" onclick="copyTextValue('http://__IP__:8776', 'Panel URL copied')">http://__IP__:8776</button>
+      </div>
     </div>
-    <script>
-    function copyLink(url) {
-        var tempInput = document.createElement("input");
-        tempInput.value = url;
-        document.body.appendChild(tempInput);
-        tempInput.select();
-        document.execCommand("copy");
-        document.body.removeChild(tempInput);
-        alert("Stream link copied to clipboard!");
-    }
-    </script>
-    </body></html>
-    """
-    return html
+    <div class="hint-bar">Scanned receiver feeds ready for M3U export, VLC playback, or direct TS streaming.</div>
+  </div>
+  __CARDS__
+</div>
+<div id="toast"></div>
+<script>
+__TOAST_JS__
+function copyLink(url) { copyTextValue(url, "Stream link copied to clipboard"); }
+</script>
+</body>
+</html>"""
+    return (tpl.replace("__CSS__", _common_web_css())
+               .replace("__TOAST_JS__", _toast_js())
+               .replace("__IP__", ip)
+               .replace("__CARDS__", cards_html))
 
 def generate_m3u(feed_id):
     ip = get_receiver_ip()
@@ -533,15 +825,17 @@ def generate_player_html():
     services = load_services()
     rows = ""
     if not feeds:
-        rows = ("<div class='card no-feeds'>لا توجد فيدات حالياً — افتح إضافة "
+        rows = ("<div class='glass no-feeds'>لا توجد فيدات حالياً — افتح إضافة "
                 "Online4Tech Feeds على الريسيفر وحدّث القائمة أولاً.</div>")
     else:
+        cards = []
         for feed in feeds:
             fmt = feed["format"]
             fmt_class = "fmt422" if fmt == "4:2:2" else "fmt420"
             title = _html_escape(feed["title"] or feed["feed_id"] or "Feed")
             _sk_found, _sv_found = find_service_for_feed(feed, services)
-            chk_badge = "<span class='chk-badge' title='تم البحث ونزل في قائمة القنوات'>✓</span>" if (_sv_found and _sv_found.get("service_ref")) else ""
+            is_scanned = bool(_sv_found and _sv_found.get("service_ref"))
+            chk_badge = "<span class='chk-badge' title='تم البحث ونزل في قائمة القنوات'>✓</span>" if is_scanned else ""
             sat = _html_escape(feed["sat"])
             freq_line = _html_escape("%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]))
             fid = _html_escape(feed["feed_id"])
@@ -549,93 +843,91 @@ def generate_player_html():
             img = feed.get("image", "")
             img_html = ("<img class='snap' loading='lazy' src='%s' alt=''>"
                         % _html_escape(img)) if img else ""
-            rows += (
-                "<div class='card' id='feed-%d'>%s"
-                "<div class='title'>%s %s</div>"
-                "<div class='info'>%s | %s</div>"
-                "<div class='info'>%s &nbsp; %s</div>"
-                "<span class='fmt %s'>%s</span>"
+            search_blob = _html_escape(("%s %s %s %s" % (title, sat, freq_line, fid)).lower())
+            fid_chip = ("<span class='chip'>%s</span>" % fid) if fid else ""
+            dt_chip = ("<span class='chip'>%s</span>" % dt) if dt else ""
+            cards.append(
+                "<div class='glass card feed-card' id='feed-%d' data-fmt='%s' data-scanned='%s' data-search='%s'>%s"
+                "<div class='card-head'>"
+                "<div class='title' dir='auto'>%s%s</div>"
+                "<span class='badge %s'>%s</span>"
+                "</div>"
+                "<div class='meta'>"
+                "<span class='chip chip-sat'>%s</span>"
+                "<span class='chip'>%s</span>"
+                "%s%s"
+                "</div>"
                 "<div class='btn-group'>"
-                "<button class='btn btn-watch' onclick='watchFeed(%d)'>▶ مشاهدة</button>"
+                "<button class='btn btn-sky' onclick='watchFeed(%d)'>▶ مشاهدة الآن</button>"
                 "</div>"
                 "<div class='feed-status' id='st-%d'></div>"
                 "</div>"
-            ) % (feed["idx"], img_html, chk_badge, title, sat, freq_line, fid, dt,
-                 fmt_class, fmt, feed["idx"], feed["idx"])
+                % (
+                    feed["idx"], fmt, "1" if is_scanned else "0", search_blob, img_html,
+                    chk_badge, title, fmt_class, fmt,
+                    sat, freq_line, fid_chip, dt_chip,
+                    feed["idx"], feed["idx"],
+                )
+            )
+        rows = "<div class='grid' id='feeds-grid'>" + "".join(cards) + "</div>"
+
     tpl = """<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <title>Online4Tech Feeds — مشغل الويب</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-body { background:#0f172a; color:#fff; font-family:'Outfit',-apple-system,Arial,sans-serif; margin:0; padding:16px; }
-.container { max-width:850px; margin:0 auto; }
-.header-box { background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:20px; margin-bottom:16px; text-align:center; }
-.brand { font-size:28px; font-weight:900; letter-spacing:1px; background:linear-gradient(90deg,#00e676,#0066ff,#ec4899); -webkit-background-clip:text; -webkit-text-fill-color:transparent; margin-bottom:6px; }
-.dev { color:#8b5cf6; font-size:13px; margin-bottom:12px; }
-.url-box { background:#000; color:#fbbf24; padding:10px 14px; border-radius:8px; font-family:monospace; font-size:14px; display:inline-block; border:1px dashed #fbbf24; direction:ltr; }
-.hint { color:#94a3b8; font-size:14px; line-height:1.8; margin-top:12px; }
-.hint b { color:#fbbf24; }
-.card { background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 8px 32px rgba(0,0,0,0.3); }
-.title { color:#10b981; font-size:17px; font-weight:bold; margin-bottom:6px; }
-.chk-badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:#10dc73; color:#fff; font-size:13px; font-weight:900; margin-left:6px; vertical-align:middle; }
-.info { color:#94a3b8; font-size:13px; margin-bottom:4px; direction:ltr; text-align:right; }
-.fmt { display:inline-block; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:bold; margin:6px 0 10px 0; }
-.fmt420 { background:#00e676; color:#000; }
-.fmt422 { background:#ff8800; color:#000; }
-.btn-group { display:flex; gap:8px; flex-wrap:wrap; }
-.btn { flex:1; text-align:center; padding:12px; border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer; border:none; min-width:120px; text-decoration:none; display:inline-block; }
-.btn-watch { background:#0066ff; color:#fff; }
-.btn-watch:hover { background:#0052cc; }
-.btn-vlc { background:#ff8800; color:#000; }
-.btn-copy { background:#ff0033; color:#fff; }
-.btn-stop { background:#334155; color:#fff; }
-.no-feeds { text-align:center; color:#ef4444; margin-top:40px; font-size:17px; }
-#player-box { display:none; background:#000; border:1px solid rgba(255,255,255,0.15); border-radius:16px; padding:14px; margin-bottom:16px; }
-#player-box h3 { margin:0 0 8px 0; color:#10b981; font-size:16px; }
-#video { width:100%; background:#000; border-radius:8px; }
-#status-line { color:#fbbf24; font-size:14px; margin:10px 0; min-height:20px; }
-#msg422 { display:none; background:#3a2400; border:1px solid #ff8800; border-radius:10px; padding:14px; font-size:14px; line-height:1.9; margin:10px 0; }
-#msg422 b { color:#ff8800; }
-.feed-status { color:#fbbf24; font-size:13px; margin-top:8px; min-height:18px; }
-.snap { width:100%; max-height:180px; object-fit:cover; border-radius:10px; margin-bottom:10px; display:block; }
-</style>
+<style>__CSS__</style>
 </head>
 <body>
 <div class="container">
-  <div class="header-box">
-    <div class="brand">Online4Tech Feeds — مشغل الويب</div>
-    <div class="dev">Developed by Online4Tech — أحمد رميح</div>
-    <div class="url-box">http://__IP__:8776/player</div>
-    <div class="hint">افتح هذه الصفحة من الموبايل أو الكمبيوتر على نفس شبكة الريسيفر،
-    واضغط <b>مشاهدة</b> بجانب أي فيد.<br>
-    فيدات <b>4:2:2</b> لا تعمل في المتصفح — افتحها في VLC من الزر البرتقالي.</div>
+  <div class="glass topbar">
+    <div class="topbar-row">
+      <div class="brand-wrap">
+        <div class="brand-title"><span class="brand-dot"></span> Online4Tech Feeds — مشغل الويب</div>
+        <div class="brand-sub">تطوير أحمد رميح &middot; <a href="https://t.me/Online4tech" target="_blank">@Online4tech</a></div>
+      </div>
+      <div class="nav-pills">
+        <a href="/player" class="btn btn-sm btn-active">المشغل المباشر</a>
+        <a href="/" class="btn btn-sm btn-slate">روابط M3U</a>
+        <button class="url-chip" onclick="copyTextValue('http://__IP__:8776/player', 'تم نسخ رابط المشغل')">http://__IP__:8776/player</button>
+      </div>
+    </div>
+    <div class="hint-bar">افتح هذه الصفحة على نفس شبكة الريسيفر واضغط <b>مشاهدة الآن</b> &middot; فيدات <b>4:2:2</b> تعمل عبر VLC مباشرة.</div>
   </div>
 
-  <div id="player-box">
+  <div class="glass" id="player-box">
     <h3 id="player-title"></h3>
     <video id="video" controls autoplay playsinline></video>
     <div id="status-line"></div>
     <div id="msg422">
-      <b>هذا الفيد 4:2:2</b> — المتصفح والريسيفر لا يستطيعان فك تشفير صورة 4:2:2،
-      لذلك لا يمكن تشغيله هنا مباشرة.<br>
-      افتحه في برنامج <b>VLC</b> (يفك التشفير بالبرنامج ويعرض الصورة):
+      <b>هذا الفيد 4:2:2</b> — المتصفح لا يدعم فك تشفير 4:2:2 مباشرة؛ افتحه في تطبيق <b>VLC</b>:
       <div class="btn-group" style="margin-top:10px;">
-        <a id="vlc-btn" class="btn btn-vlc" href="#">▶ افتح في VLC</a>
-        <button class="btn btn-copy" onclick="copyStreamLink()">نسخ رابط البث</button>
+        <a id="vlc-btn" class="btn btn-amber" href="#">▶ افتح في VLC</a>
+        <button class="btn btn-sky" onclick="copyStreamLink()">نسخ رابط البث</button>
       </div>
     </div>
-    <div class="btn-group">
-      <button class="btn btn-stop" onclick="stopPlayer()">إيقاف</button>
+    <div class="btn-group" style="margin-top:10px;">
+      <button class="btn btn-rose" onclick="stopPlayer()">إيقاف البث</button>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <input type="search" id="search-box" class="search-input" placeholder="ابحث بالقمر، التردد، أو اسم الفيد…" oninput="applyFeedFilter()">
+    <div class="filter-pills">
+      <button class="btn btn-sm btn-active" data-filter="all" onclick="setFilter('all', this)">الكل</button>
+      <button class="btn btn-sm btn-slate" data-filter="4:2:0" onclick="setFilter('4:2:0', this)">4:2:0</button>
+      <button class="btn btn-sm btn-slate" data-filter="4:2:2" onclick="setFilter('4:2:2', this)">4:2:2</button>
+      <button class="btn btn-sm btn-slate" data-filter="scanned" onclick="setFilter('scanned', this)">ممسوح ✓</button>
     </div>
   </div>
 
   __FEEDS_HTML__
-
 </div>
+<div id="toast"></div>
 <script src="/mpegts.js"></script>
 <script>
+__TOAST_JS__
 var player = null;
 var pollTimer = null;
 var pollCount = 0;
@@ -643,6 +935,37 @@ var currentIdx = -1;
 var currentStreamUrl = "";
 var currentProxyUrl = "";
 var currentTitle = "";
+var activeFilter = "all";
+
+function setFilter(mode, btn) {
+  activeFilter = mode;
+  var btns = document.querySelectorAll(".filter-pills .btn");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].classList.remove("btn-active");
+    btns[i].classList.add("btn-slate");
+  }
+  if (btn) {
+    btn.classList.remove("btn-slate");
+    btn.classList.add("btn-active");
+  }
+  applyFeedFilter();
+}
+
+function applyFeedFilter() {
+  var q = (document.getElementById("search-box").value || "").toLowerCase().trim();
+  var cards = document.querySelectorAll(".feed-card");
+  for (var i = 0; i < cards.length; i++) {
+    var c = cards[i];
+    var fmt = c.getAttribute("data-fmt");
+    var sc = c.getAttribute("data-scanned");
+    var blob = c.getAttribute("data-search") || "";
+    var okFilter = (activeFilter === "all") ||
+                   (activeFilter === "scanned" && sc === "1") ||
+                   (activeFilter === fmt);
+    var okSearch = !q || blob.indexOf(q) !== -1;
+    c.style.display = (okFilter && okSearch) ? "flex" : "none";
+  }
+}
 
 function setStatus(t) { document.getElementById("status-line").textContent = t; }
 function setFeedStatus(idx, t) {
@@ -662,13 +985,7 @@ function stopPlayer() {
 
 function copyStreamLink() {
   if (!currentStreamUrl) return;
-  var inp = document.createElement("input");
-  inp.value = currentStreamUrl;
-  document.body.appendChild(inp);
-  inp.select();
-  document.execCommand("copy");
-  document.body.removeChild(inp);
-  alert("تم نسخ رابط البث");
+  copyTextValue(currentStreamUrl, "تم نسخ رابط البث");
 }
 
 function show422(title, streamUrl) {
@@ -679,7 +996,7 @@ function show422(title, streamUrl) {
   document.getElementById("msg422").style.display = "block";
   document.getElementById("vlc-btn").href = "vlc://" + streamUrl;
   setStatus("جاهز — افتح في VLC");
-  document.getElementById("player-box").scrollIntoView();
+  document.getElementById("player-box").scrollIntoView({ behavior: "smooth" });
 }
 
 function startMpegts(title, streamUrl, proxyUrl) {
@@ -690,7 +1007,7 @@ function startMpegts(title, streamUrl, proxyUrl) {
   document.getElementById("video").style.display = "block";
   document.getElementById("msg422").style.display = "none";
   if (typeof mpegts === "undefined" || !mpegts.isSupported()) {
-    setStatus("متصفحك لا يدعم التشغيل المباشر (MSE غير متوفر — iOS قديم مثلاً). افتح في VLC:");
+    setStatus("متصفحك لا يدعم التشغيل المباشر (MSE غير متوفر). افتح في VLC:");
     document.getElementById("msg422").style.display = "block";
     document.getElementById("vlc-btn").href = "vlc://" + streamUrl;
     document.getElementById("video").style.display = "none";
@@ -708,7 +1025,7 @@ function startMpegts(title, streamUrl, proxyUrl) {
   player.on(mpegts.Events.METADATA_ARRIVED, function() { setStatus("يعمل الآن ▶"); });
   try { player.load(); player.play(); } catch(e) { setStatus("تعذر التشغيل — جرّب VLC"); }
   setStatus("جاري التحميل…");
-  document.getElementById("player-box").scrollIntoView();
+  document.getElementById("player-box").scrollIntoView({ behavior: "smooth" });
 }
 
 function stopPlayerKeepBox() {
@@ -732,7 +1049,7 @@ function watchFeed(idx) {
 
 function pollStatus(idx, title) {
   pollCount++;
-  if (pollCount > 90) { // ~3 minutes
+  if (pollCount > 90) {
     clearInterval(pollTimer); pollTimer = null;
     setFeedStatus(idx, "انتهت المهلة — تأكد أن الريسيفر يعمل وحاول مجدداً");
     return;
@@ -756,7 +1073,10 @@ function pollStatus(idx, title) {
 </script>
 </body></html>
 """
-    return tpl.replace("__IP__", ip).replace("__FEEDS_HTML__", rows)
+    return (tpl.replace("__CSS__", _common_web_css())
+               .replace("__TOAST_JS__", _toast_js())
+               .replace("__IP__", ip)
+               .replace("__FEEDS_HTML__", rows))
 
 # ============================================================
 # JSON helpers
