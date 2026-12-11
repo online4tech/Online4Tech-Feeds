@@ -1368,6 +1368,7 @@ def open_feed_fast(session, feed, on_zapped=None):
                         _sk.restart_and_replay(session, first)
                     else:
                         log_debug("fast open: key already loaded, no restart needed")
+                        _sk.schedule_ecm_check(session, first)
                 except Exception as e:
                     log_debug("fast open emu restart err: %s" % str(e))
             # v1.0.10: always record the service reference (M3U /

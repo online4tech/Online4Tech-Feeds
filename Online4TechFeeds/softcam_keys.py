@@ -95,6 +95,7 @@ DEFAULT_KEY_FILE = "/usr/keys/SoftCam.Key"
 # Set by upsert_key(): True when the last call added/replaced a line
 # (i.e. the emulator has to reload its keys).
 LAST_CHANGED = False
+LAST_KEYSTR = ""
 
 # "F 1A2B3C4D 00 0123456789ABCDEF" or "F 1A2B3C4D 00000000 01 23 45 67 89 AB CD EF"
 _KEY_RE = re.compile(
@@ -498,8 +499,9 @@ def upsert_key(keystr, datastr=None):
     identical line is left alone, a missing one is appended. No file is
     created unless none exists (then the running emu's dir is used).
     Returns (ok, n_present, n_written); sets LAST_CHANGED."""
-    global LAST_CHANGED
+    global LAST_CHANGED, LAST_KEYSTR
     LAST_CHANGED = False
+    LAST_KEYSTR = keystr
     new_key = parse_key_line(keystr)
     text = (datastr if datastr is not None else keystr)
     text = text.strip("\r\n")
@@ -546,7 +548,7 @@ def key_present(keystr):
                 if not m:
                     continue
                 cur = (m.group(1).upper(), m.group(2).upper(),
-                       int(m.group(3), 16), m.group(4).upper())
+                       int(m.group(3), 16), _norm_cw_bytes(m.group(4)))
                 if _same_id(cur, want):
                     return cur[3] == want[3]
         return False
@@ -826,6 +828,7 @@ def restart_and_replay(session, ref=None, settle_ms=800, on_done=None,
                 log_debug("restart_and_replay: force re-tune after %.2fs" %
                           (time.time() - started))
                 _force_retune(session, ref)
+                schedule_ecm_check(session, ref)
         except Exception as e:
             log_debug("restart_and_replay retune err: %s" % e)
         cb = st["on_done"]
@@ -843,3 +846,172 @@ def restart_and_replay(session, ref=None, settle_ms=800, on_done=None,
     st["timer"] = timer
     timer.start(80, False)
     return st["job"]
+
+
+# ============================================================
+# Did the emulator really pick the key up?  (v1.0.26)
+# ============================================================
+ECM_INFO = "/tmp/ecm.info"
+DIAG_FILE = "/tmp/Online4TechFeeds_diag.txt"
+
+
+def read_ecm_info():
+    """/tmp/ecm.info as a dict of lower-case keys, or None."""
+    try:
+        with open(ECM_INFO, "r") as f:
+            txt = f.read()
+    except Exception:
+        return None
+    d = {}
+    for ln in txt.splitlines():
+        if ":" in ln:
+            k, v = ln.split(":", 1)
+            d[k.strip().lower()] = v.strip()
+    return d or None
+
+
+def ecm_state():
+    """'good' | 'bad' | 'none' for the service on screen.
+    bad = BISS (caid 2600) answered with a dummy CW (all zero or
+    10 00 00 ...) i.e. the emulator did not find / load the key."""
+    d = read_ecm_info()
+    if not d:
+        return "none", d
+    caid = d.get("caid", "").lower().replace("0x", "")
+    if caid and caid != "2600":
+        return "none", d
+    cw0 = d.get("cw0", "").replace(" ", "").upper()
+    cw1 = d.get("cw1", "").replace(" ", "").upper()
+    if not (cw0 or cw1):
+        return "none", d
+
+    def dummy(c):
+        return (not c) or set(c) <= set("0") or (c[:2] == "10" and set(c[2:]) <= set("0"))
+
+    if dummy(cw0) and dummy(cw1):
+        return "bad", d
+    return "good", d
+
+
+def write_diag(note=""):
+    """Everything needed to see WHY a feed does not decrypt, in one
+    file:  cat /tmp/Online4TechFeeds_diag.txt"""
+    out = []
+    out.append("Online4Tech Feeds diag  %s" % time.strftime("%Y-%m-%d %H:%M:%S"))
+    if note:
+        out.append("note: %s" % note)
+    try:
+        out.append("kernel: %s" % " ".join(os.uname()[2:3] + os.uname()[4:5]))
+    except Exception:
+        pass
+    out.append("python: %s" % sys.version.split()[0])
+    emus = []
+    try:
+        emus = running_emus()
+    except Exception:
+        pass
+    for e in emus:
+        out.append("emu: pid=%s %s" % (e["pid"], " ".join(e["argv"])))
+    if not emus:
+        out.append("emu: NONE RUNNING")
+    out.append("last key: %s" % (LAST_KEYSTR or "-"))
+    want = parse_key_line(LAST_KEYSTR) if LAST_KEYSTR else None
+    try:
+        for kp in find_key_files(emus):
+            line = "-"
+            n = 0
+            try:
+                with open(kp, "rb") as f:
+                    for ln in f.read().split(b"\n"):
+                        m = _KEY_RE.match(ln)
+                        if m and want and (m.group(1).upper(), m.group(2).upper()) == (want[0], want[1]):
+                            n += 1
+                            if line == "-":
+                                line = ln.decode("utf-8", "ignore")[:90]
+            except Exception as ex:
+                line = "read err %s" % ex
+            out.append("keyfile: %s  lines-for-id=%d  first=%s" % (kp, n, line))
+    except Exception as ex:
+        out.append("keyfiles err: %s" % ex)
+    try:
+        for d in config_dirs(emus)[:6]:
+            cwf = os.path.join(d, "constant.cw")
+            if os.path.isfile(cwf):
+                with open(cwf, "r") as f:
+                    hits = [l.strip() for l in f if l.strip().startswith("2600")]
+                out.append("constant.cw: %s  caid2600-lines=%d %s" % (
+                    cwf, len(hits), " | ".join(hits[:3])))
+    except Exception:
+        pass
+    d = read_ecm_info()
+    out.append("ecm.info: %s" % (d if d else "missing"))
+    try:
+        with open(DIAG_FILE, "w") as f:
+            f.write("\n".join(out) + "\n")
+    except Exception:
+        pass
+    return out
+
+
+_check_state = {"timer": None}
+
+
+def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=2):
+    """After a feed was opened: look at /tmp/ecm.info. A dummy CW means
+    the emu does not have the key -> force one more re-tune (and, when
+    that does not help, tell the user where the diagnosis is) instead
+    of leaving a black screen without any hint. Never blocks."""
+    try:
+        from enigma import eTimer
+    except Exception:
+        return
+    st = _check_state
+    try:
+        if st["timer"] is not None:
+            st["timer"].stop()
+    except Exception:
+        pass
+    left = [tries]
+    if ref is None:
+        try:
+            ref = session.nav.getCurrentlyPlayingServiceReference()
+        except Exception:
+            ref = None
+
+    def _tick():
+        try:
+            cur = session.nav.getCurrentlyPlayingServiceReference()
+            if ref is None or cur is None or cur.toString() != ref.toString():
+                return                           # user moved on
+            state, d = ecm_state()
+            log_debug("ecm check: %s %s" % (state, d.get("reader", "") if d else ""))
+            if state != "bad":
+                if state == "good":
+                    write_diag("decrypting OK")
+                return
+            left[0] -= 1
+            if left[0] > 0:
+                log_debug("ecm check: dummy CW -> force re-tune once more")
+                _force_retune(session, ref)
+                st["timer"].start(delay_ms, True)
+                return
+            write_diag("emu still answers with a dummy CW")
+            try:
+                from Tools import Notifications
+                from Screens.MessageBox import MessageBox
+                Notifications.AddPopup(
+                    "Online4Tech Feeds\nالإيمو لسه مش بيفك القناة (المفتاح ممكن يكون غلط أو الفيد خلص).\n"
+                    "التفاصيل: cat /tmp/Online4TechFeeds_diag.txt",
+                    MessageBox.TYPE_INFO, timeout=10, id="o4tfeeds_ecm")
+            except Exception as ex:
+                log_debug("ecm popup err: %s" % ex)
+        except Exception as ex:
+            log_debug("ecm check err: %s" % ex)
+
+    t = eTimer()
+    try:
+        t.timeout.connect(_tick)
+    except Exception:
+        t.callback.append(_tick)
+    st["timer"] = t
+    t.start(delay_ms, True)

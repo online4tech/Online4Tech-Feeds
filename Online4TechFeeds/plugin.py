@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.25
+Online4Tech Feeds Plugin for Enigma2 v1.0.26
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -1640,7 +1640,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.25"
+    PLUGIN_VERSION = "1.0.26"
 
     skinL = '''
 <screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#070b14">
@@ -3510,6 +3510,194 @@ def main(session, **kwargs):
     _open_feeds_list(session)
 
 
+# ============================================================
+# v1.0.26: new-feed toast on the TV, even with the plugin CLOSED
+# ============================================================
+WATCH_INTERVAL = 90            # seconds between checks
+WATCH_KNOWN_FILE = "feedwatch_known.json"
+
+
+class _O4TToast(Screen):
+    """Small non-modal banner at the top of the TV picture. It is a
+    dialog (instantiateDialog + show), not a screen on the stack, so it
+    never takes keys or focus from whatever is on screen."""
+
+    def __init__(self, session, tag, info):
+        try:
+            _d = getDesktop(0).size()
+            w = _d.width()
+        except Exception:
+            w = 1280
+        sc = w / 1920.0
+        bw, bh = int(700 * sc), int(96 * sc)
+        x, y = int((w - bw) / 2), int(24 * sc)
+        f1, f2 = max(18, int(30 * sc)), max(16, int(26 * sc))
+        self.skin = (
+            '<screen position="%d,%d" size="%d,%d" flags="wfNoBorder" '
+            'backgroundColor="#00000000" zPosition="100">'
+            '<eLabel position="0,0" size="%d,%d" backgroundColor="#38bdf8" />'
+            '<eLabel position="2,2" size="%d,%d" backgroundColor="#0d1b33" />'
+            '<widget name="tag" position="10,4" size="%d,%d" font="Regular;%d" '
+            'foregroundColor="#34d399" halign="center" valign="center" transparent="1" />'
+            '<widget name="info" position="10,%d" size="%d,%d" font="Regular;%d" '
+            'foregroundColor="#f8fafc" halign="center" valign="center" transparent="1" />'
+            '</screen>' % (x, y, bw, bh, bw, bh, bw - 4, bh - 4,
+                           bw - 20, int(bh / 2) - 4, f1,
+                           int(bh / 2), bw - 20, int(bh / 2) - 6, f2))
+        Screen.__init__(self, session)
+        self["tag"] = Label(tag)
+        self["info"] = Label(info)
+
+
+def _feed_brief(line):
+    """('Eutelsat 7W', '11095 H 30000') from a feed line."""
+    try:
+        parts = [p.strip() for p in line.split("=")]
+        fp = parts[0].split()
+        pos = fp[0] if fp else ""
+        sat = parts[3] if len(parts) > 3 else ""
+        if not sat or sat == "0":
+            sat = POSITION_FIX.get(pos, sat)
+        sat = get_short_sat_name(sat, pos) or pos
+        return sat, " ".join(fp[1:4])
+    except Exception:
+        return "", ""
+
+
+class _FeedWatcher(object):
+    """Polls the feed list in the background and pops a toast when a feed
+    appears that this receiver has not seen yet. First run only records
+    what is there (no toast for the whole list)."""
+
+    def __init__(self, session):
+        self.session = session
+        self.busy = False
+        self.result = None
+        self.next_at = time.time() + 45
+        self.dlg = None
+        self.timer = eTimer()
+        self.hide_timer = eTimer()
+        for t, cb in ((self.timer, self._tick), (self.hide_timer, self._hide)):
+            try:
+                t.timeout.connect(cb)
+            except Exception:
+                t.callback.append(cb)
+        self.timer.start(1000, False)
+        log_debug("feed watcher started")
+
+    # -- polling (network in a thread, GUI work in the timer) ----
+    def _tick(self):
+        try:
+            if self.result is not None:
+                res, self.result = self.result, None
+                self.busy = False
+                if res[0] == "ok":
+                    self._handle(res[1])
+                return
+            if not self.busy and time.time() >= self.next_at:
+                self.busy = True
+                self.next_at = time.time() + WATCH_INTERVAL
+                t = threading.Thread(target=self._fetch)
+                t.daemon = True
+                t.start()
+        except Exception as e:
+            log_debug("feed watcher tick err: %s" % str(e))
+
+    def _fetch(self):
+        try:
+            r = requests.get(FEEDS_URL, timeout=15, verify=False)
+            if r.status_code == 200:
+                lines = [l.strip() for l in r.text.splitlines() if l.strip()]
+                self.result = ("ok", lines)
+                return
+        except Exception as e:
+            log_debug("feed watcher fetch err: %s" % str(e))
+        self.result = ("err", [])
+
+    # -- decision ------------------------------------------------
+    def _handle(self, lines):
+        if favorites is None:
+            return
+        cur = {}
+        for ln in lines:
+            k = favorites.feed_key_from_line(ln)
+            if k:
+                cur[k] = ln
+        if not cur:
+            return
+        known = favorites._load_json_dict(WATCH_KNOWN_FILE)
+        seeded = "__seeded__" in known
+        new_keys = [k for k in cur if k not in known]
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        fresh = dict((k, known.get(k, stamp)) for k in cur)
+        fresh["__seeded__"] = known.get("__seeded__", stamp)
+        if set(fresh) != set(known):
+            favorites._save_json_dict(WATCH_KNOWN_FILE, fresh)
+        if not seeded or not new_keys:
+            return
+        try:
+            enabled = favorites.load_settings().get("newfeed_toast", True)
+        except Exception:
+            enabled = True
+        if not enabled or self._busy_screen():
+            return
+        # newest by the feed's own date field, else list order
+        def _dt(k):
+            p = cur[k].split("=")
+            return p[8].strip() if len(p) > 8 else ""
+        newest = max(new_keys, key=_dt)
+        sat, info = _feed_brief(cur[newest])
+        n = len(new_keys)
+        tag = "فيد جديد" if n == 1 else "%d فيد جديد" % n
+        self._show(tag, ("%s   %s" % (sat, info)).strip())
+
+    def _busy_screen(self):
+        # skip while the receiver is in standby, or while the feed list
+        # itself is open (it shows its own toast there)
+        try:
+            from Screens import Standby
+            if getattr(Standby, "inStandby", None) is not None:
+                return True
+        except Exception:
+            pass
+        try:
+            return isinstance(self.session.current_dialog, Online4TechFeedsList)
+        except Exception:
+            return False
+
+    # -- toast ---------------------------------------------------
+    def _show(self, tag, info):
+        self._hide()
+        try:
+            self.dlg = self.session.instantiateDialog(_O4TToast, tag, info)
+            self.dlg.show()
+            self.hide_timer.start(7000, True)
+            log_debug("feed watcher toast: %s | %s" % (tag, info))
+        except Exception as e:
+            log_debug("feed watcher toast err: %s" % str(e))
+            self.dlg = None
+
+    def _hide(self):
+        if self.dlg is not None:
+            try:
+                self.dlg.hide()
+                self.session.deleteDialog(self.dlg)
+            except Exception:
+                pass
+            self.dlg = None
+
+
+_feed_watcher = [None]
+
+
+def sessionstart(reason, session=None, **kwargs):
+    if reason == 0 and session is not None and _feed_watcher[0] is None:
+        try:
+            _feed_watcher[0] = _FeedWatcher(session)
+        except Exception as e:
+            log_debug("feed watcher start err: %s" % str(e))
+
+
 def Plugins(**kwargs):
     # Start webserver
     try:
@@ -3517,10 +3705,18 @@ def Plugins(**kwargs):
     except Exception as e:
         log_debug("Plugin webserver start error: %s" % str(e))
 
-    return PluginDescriptor(
-        name="Online4Tech Feeds",
-        description="Live satellite feeds with BISS keys",
-        where=PluginDescriptor.WHERE_PLUGINMENU,
-        icon="Online4TechFeeds_logo.png",
-        fnc=main
-    )
+    return [
+        PluginDescriptor(
+            name="Online4Tech Feeds",
+            description="Live satellite feeds with BISS keys",
+            where=PluginDescriptor.WHERE_PLUGINMENU,
+            icon="Online4TechFeeds_logo.png",
+            fnc=main
+        ),
+        PluginDescriptor(
+            name="Online4Tech Feeds notifier",
+            description="New feed toast",
+            where=PluginDescriptor.WHERE_SESSIONSTART,
+            fnc=sessionstart
+        ),
+    ]
