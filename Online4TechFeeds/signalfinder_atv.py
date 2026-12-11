@@ -1014,24 +1014,9 @@ class _KeyPusher(object):
 
             log_debug("=== restart_after_close: DONE ===")
 
-        # v1.0.11: in the fast-open flow (wait=False) do NOT show
-        # the 5-second success dialog — it sits on top of the feed
-        # and the user perceives it as "the plugin stayed open".
-        # Run the restart+retune at once so the feed shows
-        # fullscreen immediately. The manual scan flow (wait=True)
-        # keeps the confirmation dialog.
-        if not self.wait:
-            log_debug("fast open: skipping success screen, restart now")
-            restart_after_close()
-            return
-        try:
-            session.open(Online4TechFeedsSuccessScreen,
-                         "Key saved successfully!",
-                         service_name, freq_info, orb, self.cw,
-                         5, restart_after_close)
-        except Exception as e:
-            log_debug("Success screen err: %s" % str(e))
-            restart_after_close()
+        # v1.0.27: no 5-second success dialog in any flow. The key is
+        # already saved here, so restart/retune at once.
+        restart_after_close()
 
 
 

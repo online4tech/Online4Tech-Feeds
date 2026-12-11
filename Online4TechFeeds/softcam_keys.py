@@ -757,15 +757,58 @@ _replay_state = {"timer": None, "job": None, "ref": None, "session": None,
                  "settle": 0.80, "on_done": None, "up_at": None}
 
 
+# gap between closing and reopening the channel, like a manual zap
+REPLAY_GAP_MS = 600
+_gap_state = {"timer": None}
+
+
 def _force_retune(session, ref):
-    """Force Enigma2 to re-tune `ref` and re-send the PMT to the softcam.
-    Calling playService(ref) alone on an already-playing service is a no-op
-    on most Enigma2 images, so stopService() is called first."""
+    """Close `ref`, wait a moment, open it again, so Enigma2 sends a new
+    PMT to the softcam. Closing and reopening in the same instant is not
+    always seen as a channel change (the user then had to zap away and
+    back by hand)."""
     try:
         session.nav.stopService()
     except Exception:
         pass
-    session.nav.playService(ref)
+    try:
+        from enigma import eTimer
+    except Exception:
+        session.nav.playService(ref)
+        return
+
+    def _play():
+        try:
+            # the user picked another channel during the gap: leave it
+            if session.nav.getCurrentlyPlayingServiceReference() is None:
+                session.nav.playService(ref)
+        except Exception as e:
+            log_debug("replay err: %s" % e)
+
+    t = eTimer()
+    try:
+        t.timeout.connect(_play)
+    except Exception:
+        t.callback.append(_play)
+    _gap_state["timer"] = t
+    t.start(REPLAY_GAP_MS, True)
+
+
+def _has_picture(session):
+    """True / False for the service on screen, None when unknown."""
+    try:
+        from enigma import iServiceInformation
+        info = session.nav.getCurrentService().info()
+        return info.getInfo(iServiceInformation.sVideoHeight) > 0
+    except Exception:
+        return None
+
+
+def _ecm_is_fresh(since):
+    try:
+        return os.path.getmtime(ECM_INFO) >= since
+    except Exception:
+        return False
 
 
 def restart_and_replay(session, ref=None, settle_ms=800, on_done=None,
@@ -824,9 +867,11 @@ def restart_and_replay(session, ref=None, settle_ms=800, on_done=None,
                 pass
         # emu is up (or restart failed): force re-tune so dvbapi re-sends the PMT
         try:
-            if job.restarted and _same_service():
-                log_debug("restart_and_replay: force re-tune after %.2fs" %
-                          (time.time() - started))
+            if _same_service():
+                # also when no emu could be restarted: the key is written
+                log_debug("restart_and_replay: force re-tune after %.2fs "
+                          "(restarted=%s)" %
+                          (time.time() - started, job.restarted))
                 _force_retune(session, ref)
                 schedule_ecm_check(session, ref)
         except Exception as e:
@@ -956,11 +1001,11 @@ def write_diag(note=""):
 _check_state = {"timer": None}
 
 
-def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=2):
-    """After a feed was opened: look at /tmp/ecm.info. A dummy CW means
-    the emu does not have the key -> force one more re-tune (and, when
-    that does not help, tell the user where the diagnosis is) instead
-    of leaving a black screen without any hint. Never blocks."""
+def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=4):
+    """After a feed was opened: while there is no picture (or the emu
+    answers with a dummy CW) zap to it again, like the user would. When
+    that does not help and the CW is dummy, say where the diagnosis is.
+    Never blocks."""
     try:
         from enigma import eTimer
     except Exception:
@@ -972,6 +1017,7 @@ def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=2):
     except Exception:
         pass
     left = [tries]
+    since = [time.time()]
     if ref is None:
         try:
             ref = session.nav.getCurrentlyPlayingServiceReference()
@@ -985,15 +1031,23 @@ def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=2):
                 return                           # user moved on
             state, d = ecm_state()
             log_debug("ecm check: %s %s" % (state, d.get("reader", "") if d else ""))
-            if state != "bad":
-                if state == "good":
-                    write_diag("decrypting OK")
+            picture = _has_picture(session)
+            fresh_good = state == "good" and _ecm_is_fresh(since[0])
+            if picture or fresh_good:
+                # 4:2:2 feeds decrypt but never show a picture
+                write_diag("decrypting OK")
+                return
+            if picture is None and state != "bad":
                 return
             left[0] -= 1
             if left[0] > 0:
-                log_debug("ecm check: dummy CW -> force re-tune once more")
+                log_debug("ecm check: no picture yet -> zap again")
+                since[0] = time.time()
                 _force_retune(session, ref)
                 st["timer"].start(delay_ms, True)
+                return
+            if state != "bad":
+                write_diag("no picture after %d tries" % tries)
                 return
             write_diag("emu still answers with a dummy CW")
             try:

@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.26
+Online4Tech Feeds Plugin for Enigma2 v1.0.30
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -19,7 +19,7 @@ from Screens.Standby import TryQuitMainloop
 from Components.Label import Label
 from Components.Pixmap import Pixmap
 from Components.ActionMap import ActionMap
-from enigma import getDesktop, eTimer, ePoint, gRGB
+from enigma import getDesktop, eTimer, ePoint, eSize, gRGB, ePicLoad
 from Tools.Directories import resolveFilename, SCOPE_PLUGINS
 
 import requests
@@ -83,6 +83,8 @@ try:
     from . import signalfinder
     from . import webserver
     from . import softcam_keys as _sk
+    from . import orbit
+    from . import tuner
 except ImportError:
     # Standalone load (e.g. the offline test harness loads plugin.py
     # as a top-level module, so relative imports fail): fall back to
@@ -90,6 +92,8 @@ except ImportError:
     import signalfinder
     import webserver
     import softcam_keys as _sk
+    import orbit
+    import tuner
 
 # v1.0.7 favourites (guarded: the list works without it).
 try:
@@ -128,6 +132,9 @@ config.plugins.Online4TechFeeds.nimnum = ConfigSelection(
     default=_nimchoices[0][0],
     choices=_nimchoices
 )
+
+config.plugins.Online4TechFeeds.skin = ConfigSelection(
+    default="orbit", choices=[("orbit", "Orbit"), ("tuner", "Tuner")])
 
 FULLHD = False
 if getDesktop(0).size().width() > 1800:
@@ -1640,183 +1647,22 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.26"
+    PLUGIN_VERSION = "1.0.30"
 
-    skinL = '''
-<screen name="Online4TechFeedsList" position="center,center" size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" backgroundColor="#070b14">
-
-    <!-- Background Image (Glassmorphic Main Layout) -->
-    <ePixmap name="bg_main" position="0,0" size="1920,1080" pixmap="''' + plugin_dir + '''/picon/bg_panel.png" alphatest="off" zPosition="-10" />
-
-    <!-- Header Clock & Date -->
-    <widget source="global.CurrentTime" render="Label" position="1484,24" size="188,58" font="''' + O4T_CLOCK_FONT + ''';52" transparent="1" foregroundColor="#f8fafc" halign="right" valign="center" zPosition="3" noWrap="1">
-        <convert type="ClockToText">Format:%H:</convert>
-    </widget>
-    <widget source="global.CurrentTime" render="Label" position="1672,24" size="188,58" font="''' + O4T_CLOCK_FONT + ''';52" transparent="1" foregroundColor="#38bdf8" halign="left" valign="center" zPosition="3" noWrap="1">
-        <convert type="ClockToText">Format:%M</convert>
-    </widget>
-    <widget source="global.CurrentTime" render="Label" position="1484,78" size="376,28" font="Regular;19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="3">
-        <convert type="ClockToText">Format:%A, %d %B %Y</convert>
-    </widget>
-
-    <!-- Logo & Version Pill -->
-    <ePixmap name="title_logo" position="60,26" size="320,80" pixmap="''' + plugin_dir + '''/picon/Online4TechFeeds_logo.png" alphatest="on" zPosition="1" />
-    <widget name="version_label" position="414,44" size="284,44" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#7dd3fc" halign="center" valign="center" zPosition="2" />
-
-    <!-- New-feed popup (non-blocking frosted glass toast) -->
-    <widget name="newfeed_border" position="668,26" size="560,64" font="Regular;1" transparent="0" backgroundColor="#38bdf8" zPosition="40" />
-    <widget name="newfeed_fill" position="670,28" size="556,60" font="Regular;1" transparent="0" backgroundColor="#0d1b33" zPosition="41" />
-    <widget name="newfeed_sat" position="680,28" size="280,60" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#f8fafc" halign="right" valign="center" zPosition="42" />
-    <widget name="newfeed_tag" position="968,28" size="248,60" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#34d399" halign="left" valign="center" zPosition="42" />
-
-    <!-- Left Panel (Feed List Card Header) -->
-    <widget name="list_header" position="72,142" size="170,40" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f1f5f9" halign="left" valign="center" zPosition="2" />
-    <widget name="feed_count" position="248,142" size="165,40" font="''' + O4T_CLOCK_FONT + ''';20" transparent="1" foregroundColor="#38bdf8" halign="left" valign="center" zPosition="2" />
-    <widget name="header_text" position="420,142" size="444,40" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="right" valign="center" zPosition="2" />
-
-    <!-- Selected row glass highlight (moves with selection) -->
-    <widget name="sel_frame" position="62,198" size="812,56" font="Regular;1" transparent="0" backgroundColor="#38bdf8" zPosition="-3" />
-    <widget name="sel_fill" position="64,200" size="808,52" font="Regular;1" transparent="0" backgroundColor="#122b4d" zPosition="-2" />
-
-    <!-- Row 1 -->
-    <widget name="feed_num_1" position="72,196" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_1" position="142,196" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_1" position="284,196" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_1" position="358,196" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_1" position="538,196" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_1" position="832,211" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 2 -->
-    <widget name="feed_num_2" position="72,256" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_2" position="142,256" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_2" position="284,256" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_2" position="358,256" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_2" position="538,256" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_2" position="832,271" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 3 -->
-    <widget name="feed_num_3" position="72,316" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_3" position="142,316" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_3" position="284,316" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_3" position="358,316" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_3" position="538,316" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_3" position="832,331" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 4 -->
-    <widget name="feed_num_4" position="72,376" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_4" position="142,376" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_4" position="284,376" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_4" position="358,376" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_4" position="538,376" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_4" position="832,391" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 5 -->
-    <widget name="feed_num_5" position="72,436" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_5" position="142,436" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_5" position="284,436" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_5" position="358,436" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_5" position="538,436" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_5" position="832,451" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 6 -->
-    <widget name="feed_num_6" position="72,496" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_6" position="142,496" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_6" position="284,496" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_6" position="358,496" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_6" position="538,496" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_6" position="832,511" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 7 -->
-    <widget name="feed_num_7" position="72,556" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_7" position="142,556" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_7" position="284,556" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_7" position="358,556" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_7" position="538,556" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_7" position="832,571" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 8 -->
-    <widget name="feed_num_8" position="72,616" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_8" position="142,616" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_8" position="284,616" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_8" position="358,616" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_8" position="538,616" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_8" position="832,631" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 9 -->
-    <widget name="feed_num_9" position="72,676" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_9" position="142,676" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_9" position="284,676" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_9" position="358,676" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_9" position="538,676" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_9" position="832,691" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Row 10 -->
-    <widget name="feed_num_10" position="72,736" size="68,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_sat_10" position="142,736" size="138,58" font="''' + O4T_CLOCK_FONT + ''';26" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_type_10" position="284,736" size="68,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_freq_10" position="358,736" size="176,58" font="''' + O4T_CLOCK_FONT + ''';19" transparent="1" foregroundColor="#cbd5e1" halign="left" valign="center" zPosition="1" />
-    <widget name="feed_id_10" position="538,736" size="286,58" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="1" />
-    <widget name="feed_chk_10" position="832,751" size="28,28" alphatest="blend" zPosition="2" />
-
-    <!-- Page Counter -->
-    <widget name="page_counter" position="72,802" size="792,42" font="''' + O4T_CLOCK_FONT + ''';24" transparent="1" foregroundColor="#94a3b8" halign="center" valign="center" zPosition="2" />
-
-    <!-- Bottom Glassmorphic Buttons (backgrounds rendered in bg_panel.png) -->
-    <widget name="btn_red_bg" position="48,874" size="156,58" font="Regular;1" transparent="1" />
-    <widget name="key_red" position="48,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
-
-    <widget name="btn_green_bg" position="219,874" size="156,58" font="Regular;1" transparent="1" />
-    <widget name="key_green" position="219,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
-
-    <widget name="btn_yellow_bg" position="390,874" size="156,58" font="Regular;1" transparent="1" />
-    <widget name="key_yellow" position="390,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
-
-    <widget name="btn_blue_bg" position="561,874" size="156,58" font="Regular;1" transparent="1" />
-    <widget name="key_blue" position="561,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
-
-    <widget name="btn_m3u_bg" position="732,874" size="156,58" font="Regular;1" transparent="1" />
-    <widget name="key_m3u" position="732,874" size="156,58" font="''' + O4T_CLOCK_FONT + ''';22" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
-
-    <!-- Right Panel: Video PiG Preview (16:9 inside glass bezel) -->
-    <widget source="session.VideoPicture" render="Pig" position="962,142" size="864,486" zPosition="30" backgroundColor="transparent" />
-
-    <!-- Legacy border widgets kept transparent for compatibility -->
-    <widget name="preview_border_top" position="962,142" size="864,1" font="Regular;1" transparent="1" zPosition="31" />
-    <widget name="preview_border_bot" position="962,627" size="864,1" font="Regular;1" transparent="1" zPosition="31" />
-    <widget name="preview_border_left" position="962,142" size="1,486" font="Regular;1" transparent="1" zPosition="31" />
-    <widget name="preview_border_right" position="1825,142" size="1,486" font="Regular;1" transparent="1" zPosition="31" />
-
-    <!-- Feed Details Glass Card Text -->
-    <widget name="label_category" position="944,672" size="900,40" font="Regular;22" transparent="1" foregroundColor="#38bdf8" halign="center" valign="center" zPosition="2" />
-    <widget name="label_satellite" position="944,728" size="900,38" font="''' + O4T_CLOCK_FONT + ''';28" transparent="1" foregroundColor="#f8fafc" halign="center" valign="center" zPosition="2" />
-    <widget name="label_frequency" position="944,770" size="900,36" font="''' + O4T_CLOCK_FONT + ''';25" transparent="1" foregroundColor="#cbd5e1" halign="center" valign="center" zPosition="2" />
-    <widget name="label_id" position="944,810" size="900,36" font="''' + O4T_CLOCK_FONT + ''';25" transparent="1" foregroundColor="#34d399" halign="center" valign="center" zPosition="2" />
-    <widget name="label_cw" position="944,850" size="900,36" font="''' + O4T_CLOCK_FONT + ''';24" transparent="1" foregroundColor="#fbbf24" halign="center" valign="center" zPosition="2" />
-    <widget name="label_datetime" position="944,892" size="900,28" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#64748b" halign="center" valign="center" zPosition="2" />
-
-    <!-- Channels / Info Footer Glass Bar -->
-    <widget name="cb_border" position="916,954" size="956,76" font="Regular;1" transparent="1" zPosition="-3" />
-    <widget name="cb_fill" position="918,956" size="952,72" font="Regular;1" transparent="1" zPosition="-2" />
-    <widget name="cb_l1a" position="936,960" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="2" />
-    <widget name="cb_l1b" position="1396,960" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#38bdf8" halign="right" valign="center" zPosition="2" />
-    <widget name="cb_l2a" position="936,982" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#94a3b8" halign="left" valign="center" zPosition="2" />
-    <widget name="cb_l2b" position="1396,982" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#94a3b8" halign="right" valign="center" zPosition="2" />
-    <widget name="cb_l3a" position="936,1004" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#64748b" halign="left" valign="center" zPosition="2" />
-    <widget name="cb_l3b" position="1396,1004" size="456,22" font="''' + O4T_CLOCK_FONT + ''';18" transparent="1" foregroundColor="#64748b" halign="right" valign="center" zPosition="2" />
-
-    <!-- Navigation Help -->
-    <widget name="nav_help" position="48,966" size="840,42" font="Regular;18" transparent="1" foregroundColor="#64748b" halign="center" valign="center" zPosition="2" />
-
-</screen>'''
+    skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
     # Class-level alias so the skin XML is visible to the offline test
     # harness (it reads cls.skin); __init__ still sets self.skin.
     skin = skinL
+    tunerSkin = tuner.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
     def __init__(self, session):
         Screen.__init__(self, session)
         self.session = session
-        self.skin = self.skinL
+        # v1.0.27: two skins, chosen from the Options menu.
+        self._view = ("tuner" if config.plugins.Online4TechFeeds.skin.value
+                      == "tuner" else "orbit")
+        self.skin = self.tunerSkin if self._view == "tuner" else self.skinL
 
         global _online4techfeeds_list_instance
         _online4techfeeds_list_instance = self
@@ -1824,7 +1670,11 @@ class Online4TechFeedsList(Screen):
         self.allfeeds = []
         self.current_index = 0
         self.page_start = 0
-        self.feeds_per_page = 10
+        self.feeds_per_page = orbit.CARDS
+        # v1.0.26: satellite picked on the orbit line (None = all).
+        self._orbit_pos = None
+        self._shots = orbit.SnapshotLoader()
+        self._slot_shot = {}
 
         self["myActionsMap"] = ActionMap(
             ["DirectionActions", "ColorActions", "OkCancelActions",
@@ -1845,53 +1695,36 @@ class Online4TechFeedsList(Screen):
             -1
         )
 
-        self["list_header"] = Label("FEED LIST")
-        self["feed_count"] = Label("")
-        self["header_text"] = Label("Online4Tech Feed Viewer")
-        self["page_counter"] = Label("[1/1]")
-        self["cb_border"] = Label("")
-        self["cb_fill"] = Label("")
-        self["cb_l1a"] = Label("Developer: Online4Tech — أحمد رميح")
-        self["cb_l1b"] = Label("Main Channel: @Online4tech")
-        self["cb_l2a"] = Label("Support: @O4TSUPPORT_BOT")
-        self["cb_l2b"] = Label("Feeds: GitHub online4Tech")
-        self["cb_l3a"] = Label("Version: %s" % self.PLUGIN_VERSION)
-        self["cb_l3b"] = Label("GitHub: online4tech / online4Tech")
-        self["version_label"] = Label("Online4Tech Feeds v%s" % self.PLUGIN_VERSION)
-        self["sel_frame"] = Label("")
-        self["sel_fill"] = Label("")
+        if self._view == "tuner":
+            labels, pixmaps = tuner.widget_names()
+            for name in labels:
+                self[name] = Label("")
+            for name in pixmaps:
+                self[name] = Pixmap()
+            self["version_label"].setText("v%s" % self.PLUGIN_VERSION)
+        else:
+            self["feed_count"] = Label("")
+            self["header_text"] = Label("")
+            self["page_counter"] = Label("")
+            self["version_label"] = Label("v%s" % self.PLUGIN_VERSION)
+            self["sel_frame"] = Pixmap()
 
-        for i in range(1, 11):
-            self["feed_num_%d" % i] = Label("")
-            self["feed_sat_%d" % i] = Label("")
-            self["feed_type_%d" % i] = Label("")
-            self["feed_freq_%d" % i] = Label("")
-            self["feed_id_%d" % i] = Label("")
-            self["feed_chk_%d" % i] = Pixmap()
+            for i in range(1, orbit.CARDS + 1):
+                for name in ("sat", "name", "freq", "tag"):
+                    self["card_%s_%d" % (name, i)] = Label("")
+                for name in ("bg", "ph", "shot", "chk"):
+                    self["card_%s_%d" % (name, i)] = Pixmap()
+            self["more_west"] = Label("")
+            self["more_east"] = Label("")
+            for i in range(1, orbit.SAT_SLOTS + 1):
+                self["node_off_%d" % i] = Pixmap()
+                self["node_on_%d" % i] = Pixmap()
+                self["node_count_%d" % i] = Label("")
+                self["node_pos_%d" % i] = Label("")
 
-        self["label_category"] = Label("")
-        self["label_satellite"] = Label("")
-        self["label_frequency"] = Label("")
-        self["label_id"] = Label("")
-        self["label_cw"] = Label("")
-        self["label_datetime"] = Label("")
-
-        self["btn_red_bg"] = Label("")
-        self["btn_green_bg"] = Label("")
-        self["btn_yellow_bg"] = Label("")
-        self["btn_blue_bg"] = Label("")
-        self["btn_m3u_bg"] = Label("")
-
-        self["key_red"] = Label("EXIT")
-        self["key_green"] = Label("SCAN")
-        self["key_yellow"] = Label("Update")
-        self["key_blue"] = Label("Clear")
-        self["key_m3u"] = Label("M3U")
-
-        self["nav_help"] = Label("Up/Down: Select  |  OK: Open Feed  |  GREEN: Signal Finder  |  MENU: Options")
-
-        for line in ["preview_border_top", "preview_border_bot", "preview_border_left", "preview_border_right"]:
-            self[line] = Label("")
+            for name in ("category", "satellite", "frequency", "id", "cw",
+                         "datetime"):
+                self["label_%s" % name] = Label("")
 
         # v1.0.19: new-feed popup widgets (hidden until a new feed
         # arrives; see _show_newfeed_popup/_hide_newfeed_popup).
@@ -1915,7 +1748,13 @@ class Online4TechFeedsList(Screen):
         except Exception as e:
             log_debug("bouquet re-assert err: %s" % str(e))
 
-        self.onLayoutFinish.append(self._init_checked_icons)
+        self.onLayoutFinish.append(self.update_list)
+        self._shot_timer = eTimer()
+        try:
+            self._shot_timer.timeout.connect(self._poll_shots)
+        except Exception:
+            self._shot_timer.callback.append(self._poll_shots)
+        self._shot_timer.start(400, False)
         self.onLayoutFinish.append(self.download_feeds)
 
         # v1.0.14: log the chosen storage dir at start, so the
@@ -2036,7 +1875,10 @@ class Online4TechFeedsList(Screen):
         type_label = "Feed Type: " + {
             "both": "Both", "4:2:0": "4:2:0", "4:2:2": "4:2:2",
         }.get(getattr(self, "_o4tfeeds_feed_type", "both"), "Both")
+        skin_label = ("Skin: Tuner" if self._view == "tuner"
+                      else "Skin: Orbit")
         menu_list = [
+            (skin_label, "skin"),
             ("Contact Us", "contact"),
             ("M3U Manager", "m3u"),
             (fav_label, "fav"),
@@ -2063,7 +1905,9 @@ class Online4TechFeedsList(Screen):
             choice = answer[1]
             log_debug("Menu choice: %s" % choice)
             
-            if choice == "contact":
+            if choice == "skin":
+                self._switch_skin()
+            elif choice == "contact":
                 self.session.open(Online4TechFeedsContactScreen)
             elif choice == "m3u":
                 self.m3u_manager()
@@ -2345,6 +2189,9 @@ class Online4TechFeedsList(Screen):
             self._o4tfeeds_new_keys = new_keys
 
             self.allfeeds = self._o4tfeeds_filtered()
+            # The Tuner list is in frequency order: open on the newest feed.
+            if not prev_sel_key and self._view == "tuner":
+                prev_sel_key = self._feed_key_for_line(lines[0])
             # Restore the previous selection (by feed key) when the
             # feed is still in the list; otherwise start at the top.
             self.current_index = 0
@@ -2385,7 +2232,7 @@ class Online4TechFeedsList(Screen):
                                        _newest_key)
             else:
                 try:
-                    self["header_text"].setText("Online4Tech Feed Viewer")
+                    self["header_text"].setText("")
                 except Exception:
                     pass
 
@@ -2463,20 +2310,160 @@ class Online4TechFeedsList(Screen):
         except Exception:
             pass
 
-    def _init_checked_icons(self):
-        """Load the green checkmark-in-circle icon onto rows 1..10 and hide them."""
-        icon_path = os.path.join(plugin_dir, "picon", "icon_checked.png")
-        for i in range(1, 11):
-            w = self["feed_chk_%d" % i]
+    def _poll_shots(self):
+        if not self._closed and self._shots.take_update():
+            self._draw_shots()
+
+    def _draw_shots(self):
+        for i in range(1, orbit.CARDS + 1):
+            idx = self.page_start + i - 1
+            path = None
+            if idx < len(self.allfeeds):
+                feed = self._parse_feed_at(idx)
+                if feed:
+                    path = self._shots.request(feed.get("image", ""))
+            widget = self["card_shot_%d" % i]
+            if not path:
+                widget.hide()
+            elif self._slot_shot.get(i) == path or self._load_shot(widget, path):
+                self._slot_shot[i] = path
+                widget.show()
+            else:
+                widget.hide()
+
+    def _load_shot(self, widget, path):
+        try:
+            if widget.instance is None:
+                return False
+            loader = ePicLoad()
+            loader.setPara((orbit.SHOT_SIZE[0], orbit.SHOT_SIZE[1], 1, 1,
+                            False, 1, "#00122431"))
             try:
-                if os.path.isfile(icon_path) and getattr(w, "instance", None) is not None:
-                    w.instance.setPixmapFromFile(icon_path)
+                failed = loader.startDecode(path, 0, 0, False)
+            except TypeError:
+                failed = loader.startDecode(path, False)  # DreamOS
+            data = loader.getData()
+            if failed or data is None:
+                return False
+            widget.instance.setPixmap(data)
+            return True
+        except Exception as e:
+            log_debug("snapshot decode err: %s" % str(e))
+            return False
+
+    def _draw_orbit(self):
+        base = self._o4tfeeds_base()
+        counts = {}
+        for line in base:
+            pos = self._feed_position_for_line(line)
+            if pos:
+                counts[pos] = counts.get(pos, 0) + 1
+        names = self._sat_display_map()
+        positions = sorted(counts, key=orbit.longitude_key)
+        shown = orbit.sat_window(positions, self._orbit_pos)
+        west = bool(shown) and positions.index(shown[0]) > 0
+        east = bool(shown) and positions.index(shown[-1]) < len(positions) - 1
+        self["more_west"].setText("..." if west else "")
+        self["more_east"].setText("..." if east else "")
+        nodes = []
+        if base:
+            nodes.append((None, len(base), "الكل"))
+            for pos in shown:
+                nodes.append((pos, counts[pos], names.get(pos, pos)))
+        for i in range(1, orbit.SAT_SLOTS + 1):
+            on, off = self["node_on_%d" % i], self["node_off_%d" % i]
+            count = self["node_count_%d" % i]
+            label = self["node_pos_%d" % i]
+            if i > len(nodes):
+                on.hide()
+                off.hide()
+                count.setText("")
+                label.setText("")
+                continue
+            pos, total, text = nodes[i - 1]
+            selected = pos == self._orbit_pos
+            if selected:
+                on.show()
+                off.hide()
+            else:
+                on.hide()
+                off.show()
+            count.setText("%d" % total)
+            label.setText(text)
+            try:
+                label.instance.setForegroundColor(
+                    gRGB(0xffffff if selected else 0x9fbccd))
             except Exception:
                 pass
-            try:
-                w.hide()
-            except Exception:
-                pass
+
+    def _draw_tuner(self):
+        try:
+            if favorites is not None:
+                self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
+                self._refresh_searched_keys()
+        except Exception:
+            pass
+        total = len(self.allfeeds)
+        self["page_counter"].setText(
+            "%d/%d" % (self.current_index + 1, total) if total else "")
+        name = "الكل"
+        if self._orbit_pos is not None:
+            name = self._sat_short_name(self._orbit_pos)
+        self["sat_filter"].setText("القمر: %s" % name)
+        if not total:
+            for widget in ("label_pol", "label_tags"):
+                self[widget].setText("")
+            tuner.show_keys(self, "")
+        tuner.draw_dial(self, [self._parse_feed_at(i) for i in range(total)],
+                        self.current_index)
+
+    def _show_tuner_details(self, line, feed_id, title, sat_label,
+                            freq, pol, sr, cw_key, feed_datetime):
+        kind = self._feed_type_for_line(line)
+        key = self._feed_key_for_line(line)
+        tags = []
+        if key and (key in self._o4tfeeds_bouquet_keys or
+                    key in self._o4tfeeds_fav_keys):
+            tags.append("محفوظ في القنوات")
+        elif key and key in self._o4tfeeds_searched_keys:
+            tags.append("اتفتح قبل كده")
+        elif key and key in self._o4tfeeds_new_keys:
+            tags.append("NEW")
+        if kind == "4:2:2":
+            tags.append("4:2:2 VLC")
+        self["label_satellite"].setText(
+            "%s  ·  %s  ·  BISS" % (sat_label, kind))
+        self["label_frequency"].setText(freq)
+        self["label_pol"].setText("%s %s" % (pol, sr))
+        self["label_category"].setText(tuner.readable(feed_id or title))
+        self["label_id"].setText(tuner.readable(title) if feed_id else "")
+        self["label_tags"].setText("   ".join(tags))
+        self["label_datetime"].setText(feed_datetime)
+        tuner.show_keys(self, cw_key)
+
+    def _switch_skin(self):
+        setting = config.plugins.Online4TechFeeds.skin
+        setting.value = "orbit" if self._view == "tuner" else "tuner"
+        try:
+            setting.save()
+            from Components.config import configfile
+            configfile.save()
+        except Exception as e:
+            log_debug("skin save err: %s" % str(e))
+        # close with True: _open_feeds_list opens the screen again
+        self._stop_all_timers()
+        self.close(True)
+
+    def _move_orbit(self, step):
+        counts = set(self._feed_position_for_line(l)
+                     for l in self._o4tfeeds_base())
+        counts.discard("")
+        ring = [None] + sorted(counts, key=orbit.longitude_key)
+        if len(ring) < 2:
+            return
+        here = ring.index(self._orbit_pos) if self._orbit_pos in ring else 0
+        self._orbit_pos = ring[(here + step) % len(ring)]
+        self._apply_filters()
 
     def _save_filter_settings(self):
         # v1.0.18: persist the satellite + type filters.
@@ -2528,7 +2515,26 @@ class Online4TechFeedsList(Screen):
         except Exception:
             return token
 
+    def _frequency_of(self, line):
+        try:
+            return int(float(line.split("=")[0].split()[1]))
+        except (IndexError, ValueError):
+            return 0
+
     def _o4tfeeds_filtered(self):
+        lines = self._o4tfeeds_base()
+        if self._view == "tuner":
+            # left/right walk along the dial, so keep frequency order
+            lines = sorted(lines, key=self._frequency_of)
+        if self._orbit_pos is not None:
+            picked = [l for l in lines
+                      if self._feed_position_for_line(l) == self._orbit_pos]
+            if picked:
+                return picked
+            self._orbit_pos = None
+        return lines
+
+    def _o4tfeeds_base(self):
         # v1.0.7: the list the screen shows — all feeds, or only
         # favourites when the filter is on.
         # v1.0.18: + favourite-satellites filter (only the selected
@@ -2586,7 +2592,7 @@ class Online4TechFeedsList(Screen):
             if self._o4tfeeds_fav_only:
                 self["header_text"].setText("Favourites — Online4Tech Feeds")
             else:
-                self["header_text"].setText("Online4Tech Feed Viewer")
+                self["header_text"].setText("")
             log_debug("fav filter: %s" % (
                 "ON" if self._o4tfeeds_fav_only else "OFF"))
         except Exception as e:
@@ -2741,27 +2747,10 @@ class Online4TechFeedsList(Screen):
             log_debug("add favourite err: %s" % str(e))
 
     def update_list(self):
-        if not self.allfeeds:
-            self["page_counter"].setText("[0/0]")
-            try:
-                self["sel_frame"].hide()
-                self["sel_fill"].hide()
-            except Exception:
-                pass
-            for i in range(1, 11):
-                self["feed_num_%d" % i].setText("")
-                self["feed_sat_%d" % i].setText("")
-                self["feed_type_%d" % i].setText("")
-                self["feed_freq_%d" % i].setText("")
-                self["feed_id_%d" % i].setText("")
-                try:
-                    self["feed_chk_%d" % i].hide()
-                except Exception:
-                    pass
+        if self._view == "tuner":
+            self._draw_tuner()
             return
-
-        # v1.0.7: refresh the favourite keys (a feed may have been
-        # favourited by the scan screen while this list was open).
+        self._draw_orbit()
         try:
             if favorites is not None:
                 self._o4tfeeds_fav_keys = favorites.load_favorite_keys()
@@ -2770,115 +2759,74 @@ class Online4TechFeedsList(Screen):
             pass
 
         total = len(self.allfeeds)
-        page_num = (self.page_start // self.feeds_per_page) + 1
-        total_pages = (total + self.feeds_per_page - 1) // self.feeds_per_page
-        self["page_counter"].setText("[%d/%d]" % (page_num, total_pages))
+        if total:
+            pages = (total + self.feeds_per_page - 1) // self.feeds_per_page
+            page = (self.page_start // self.feeds_per_page) + 1
+            self["page_counter"].setText("%d/%d" % (page, pages))
+            self["sel_frame"].show()
+            try:
+                slot = self.current_index - self.page_start
+                self["sel_frame"].instance.move(
+                    ePoint(orbit.CARD_X + orbit.CARD_STEP * slot, orbit.CARD_Y))
+            except Exception as e:
+                log_debug("highlight move error: %s" % str(e))
+        else:
+            self["page_counter"].setText("")
+            self["sel_frame"].hide()
 
-        # move the highlight frame to the selected row
-        try:
-            slot = self.current_index - self.page_start
-            if 0 <= slot < self.feeds_per_page:
-                row_y = 196 + 60 * slot
-                self["sel_frame"].instance.move(ePoint(62, row_y + 2))
-                self["sel_fill"].instance.move(ePoint(64, row_y + 4))
-                self["sel_frame"].show()
-                self["sel_fill"].show()
+        for i in range(1, orbit.CARDS + 1):
+            idx = self.page_start + i - 1
+            feed = self._parse_feed_at(idx) if idx < total else None
+            if not feed:
+                for name in ("sat", "name", "freq", "tag"):
+                    self["card_%s_%d" % (name, i)].setText("")
+                for name in ("bg", "ph", "chk", "sat"):
+                    self["card_%s_%d" % (name, i)].hide()
+                continue
+
+            line = self.allfeeds[idx]
+            sat = feed["sat"]
+            if not sat or sat == "0":
+                sat = POSITION_FIX.get(feed["position"], sat)
+            key = self._feed_key_for_line(line)
+            saved = bool(key and (key in self._o4tfeeds_bouquet_keys or
+                                  key in self._o4tfeeds_fav_keys))
+            seen = bool(key and key in self._o4tfeeds_searched_keys)
+            new = bool(key and key in self._o4tfeeds_new_keys)
+
+            tags = []
+            if new and not (saved or seen):
+                tags.append("NEW")
+            if feed["format"] == "4:2:2":
+                tags.append("4:2:2 VLC")
+            if saved:
+                color = 0xfbbf24
+            elif seen:
+                color = 0xfde047
+            elif new:
+                color = 0x38bdf8
             else:
-                self["sel_frame"].hide()
-                self["sel_fill"].hide()
-        except Exception as e:
-            log_debug("highlight move error: %s" % str(e))
+                color = 0xffffff
 
-        for i in range(1, 11):
-            feed_idx = self.page_start + i - 1
-
-            if feed_idx < total:
-                line = self.allfeeds[feed_idx]
-                parts = [p.strip() for p in line.split("=")]
-
-                freq_parts = parts[0].strip().split()
-                freq = freq_parts[1] if len(freq_parts) > 1 else ""
-                pol = freq_parts[2] if len(freq_parts) > 2 else ""
-                sr = freq_parts[3] if len(freq_parts) > 3 else ""
-                pos = freq_parts[0] if len(freq_parts) > 0 else ""
-
-                sat_label = parts[3].strip() if len(parts) > 3 else ""
-                
-                # ?????? ID (?????? 5)? ??? ???? ??? Event (?????? 4)
-                feed_id = parts[5].strip() if len(parts) > 5 else ""
-                if not feed_id:
-                    feed_id = parts[4].strip() if len(parts) > 4 else ""
-                
-                # ????? ???? ????? ?????
-                if "4:2" in feed_id or "HD" in feed_id or "1920" in feed_id:
-                    feed_id = ""
-
-                if not sat_label or sat_label == "0":
-                    sat_label = POSITION_FIX.get(pos, sat_label)
-
-                short_sat = get_short_sat_name(sat_label, pos)
-                
-                feed_type = self._feed_type_for_line(line)
-
-                # 4:2:2 feeds get a warm amber tag so the user knows the
-                # picture needs VLC (the receiver cannot decode 4:2:2).
-                type_color = 0xfb923c if feed_type == "4:2:2" else 0x94a3b8
-                # v1.0.7: mark favourites ("* " + gold) and new feeds
-                # ("NEW " + cyan) in the feed-id column. The "*" is a
-                # star-like mark that the plugin font renders (the ★
-                # glyph is not in Chakra Petch, it would show as a box).
-                _id_color_override = None
-                try:
-                    _fkey = self._feed_key_for_line(line)
-                except Exception:
-                    _fkey = ""
-                _in_channels = bool(_fkey and (
-                    _fkey in self._o4tfeeds_bouquet_keys or
-                    _fkey in self._o4tfeeds_fav_keys))
-                if _in_channels:
-                    _id_color_override = 0xfbbf24
-                elif _fkey and _fkey in self._o4tfeeds_searched_keys:
-                    # v1.0.18: searched before (opened) — soft yellow name.
-                    _id_color_override = 0xfde047
-                elif _fkey and _fkey in self._o4tfeeds_new_keys:
-                    feed_id = "NEW " + feed_id
-                    _id_color_override = 0x38bdf8
-                try:
-                    if _in_channels:
-                        self["feed_chk_%d" % i].show()
-                    else:
-                        self["feed_chk_%d" % i].hide()
-                except Exception:
-                    pass
-                names = ("num", "sat", "type", "freq", "id")
-                if feed_idx == self.current_index:
-                    colors = (0xf8fafc, 0x7dd3fc, type_color, 0xe2e8f0, 0x6ee7b7)
-                    num_text = ">[%d]" % (feed_idx + 1)
-                else:
-                    colors = (0x94a3b8, 0x38bdf8, type_color, 0xcbd5e1, 0x34d399)
-                    num_text = " [%d]" % (feed_idx + 1)
-                # v1.0.7: favourite/new override for the feed-id colour.
-                if _id_color_override is not None:
-                    colors = colors[:4] + (_id_color_override,)
-                texts = (num_text, short_sat, feed_type,
-                         "%s %s %s" % (freq, pol, sr), feed_id)
-                for n, col, txt in zip(names, colors, texts):
-                    w = self["feed_%s_%d" % (n, i)]
-                    try:
-                        w.instance.setForegroundColor(gRGB(col))
-                    except:
-                        pass
-                    w.setText(txt)
+            self["card_bg_%d" % i].show()
+            self["card_sat_%d" % i].show()
+            self["card_ph_%d" % i].show()
+            self["card_sat_%d" % i].setText(
+                get_short_sat_name(sat, feed["position"]))
+            name = self["card_name_%d" % i]
+            name.setText(feed["feed_id"] or feed["name"])
+            try:
+                name.instance.setForegroundColor(gRGB(color))
+            except Exception:
+                pass
+            self["card_freq_%d" % i].setText(
+                "%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]))
+            self["card_tag_%d" % i].setText("   ".join(tags))
+            if saved:
+                self["card_chk_%d" % i].show()
             else:
-                self["feed_num_%d" % i].setText("")
-                self["feed_sat_%d" % i].setText("")
-                self["feed_type_%d" % i].setText("")
-                self["feed_freq_%d" % i].setText("")
-                self["feed_id_%d" % i].setText("")
-                try:
-                    self["feed_chk_%d" % i].hide()
-                except Exception:
-                    pass
+                self["card_chk_%d" % i].hide()
+        self._draw_shots()
 
     def update_details(self):
         if not self.allfeeds or self.current_index >= len(self.allfeeds):
@@ -2929,45 +2877,48 @@ class Online4TechFeedsList(Screen):
         except Exception:
             pass
 
-        self["label_category"].setText("# " + title)
-        self["label_satellite"].setText(sat_label)
-        self["label_frequency"].setText("Frequency: %s %s %s" % (freq, pol, sr))
-        if self._feed_type_for_line(line) == "4:2:2":
-            self["label_id"].setText("ID: %s   [4:2:2 — VLC]" % feed_id)
-        else:
-            self["label_id"].setText("ID: %s" % feed_id)
-        self["label_cw"].setText("CW: %s" % cw_key)
+        if self._view == "tuner":
+            self._show_tuner_details(line, feed_id, title, sat_label,
+                                     freq, pol, sr, cw_key, feed_datetime)
+            return
+        kind = self._feed_type_for_line(line)
+        if kind == "4:2:2":
+            kind = "4:2:2 — VLC"
+        self["label_satellite"].setText("%s  ·  %s  ·  BISS" % (sat_label, kind))
+        self._show_orbit_title(feed_id, title)
+        self["label_frequency"].setText("%s %s %s" % (freq, pol, sr))
+        self["label_cw"].setText("CW  %s" % cw_key)
         self["label_datetime"].setText(feed_datetime)
 
-    def keyUp(self):
-        if self.current_index > 0:
-            self.current_index -= 1
-            if self.current_index < self.page_start:
-                self.page_start -= self.feeds_per_page
+    def _show_orbit_title(self, feed_id, title):
+        """A long name takes two lines when there is no line below it."""
+        second = tuner.readable(title) if feed_id else ""
+        try:
+            self["label_category"].instance.resize(
+                eSize(916, 58 if second else 100))
+        except Exception:
+            pass
+        self["label_category"].setText(tuner.readable(feed_id or title))
+        self["label_id"].setText(second)
+
+    def _select(self, index):
+        if 0 <= index < len(self.allfeeds):
+            self.current_index = index
+            self.page_start = (index // self.feeds_per_page) * self.feeds_per_page
             self.update_list()
             self.update_details()
+
+    def keyUp(self):
+        self._move_orbit(-1)
 
     def keyDown(self):
-        if self.current_index < len(self.allfeeds) - 1:
-            self.current_index += 1
-            if self.current_index >= self.page_start + self.feeds_per_page:
-                self.page_start += self.feeds_per_page
-            self.update_list()
-            self.update_details()
+        self._move_orbit(1)
 
     def keyLeft(self):
-        if self.page_start >= self.feeds_per_page:
-            self.page_start -= self.feeds_per_page
-            self.current_index = self.page_start
-            self.update_list()
-            self.update_details()
+        self._select(self.current_index - 1)
 
     def keyRight(self):
-        if self.page_start + self.feeds_per_page < len(self.allfeeds):
-            self.page_start += self.feeds_per_page
-            self.current_index = self.page_start
-            self.update_list()
-            self.update_details()
+        self._select(self.current_index + 1)
 
     def refresh(self):
         self.download_feeds()
@@ -3444,7 +3395,7 @@ class Online4TechFeedsList(Screen):
         for attr in ("_update_check_timer", "_newfeed_timer",
                      "_web_watch_timer", "_auto_refresh_timer",
                      "_update_poll_timer", "_feeds_poll_timer",
-                     "_ver_poll_timer", "_rollback_timer"):
+                     "_ver_poll_timer", "_rollback_timer", "_shot_timer"):
             try:
                 t = getattr(self, attr, None)
                 if t is not None:
@@ -3502,7 +3453,11 @@ def _open_feeds_list(session):
         _do_safe_restart(session)
         return
 
-    session.open(Online4TechFeedsList)
+    def closed(reopen=None):
+        if reopen is True:
+            _open_feeds_list(session)
+
+    session.openWithCallback(closed, Online4TechFeedsList)
 
 
 def main(session, **kwargs):
