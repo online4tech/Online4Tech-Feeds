@@ -758,11 +758,14 @@ _replay_state = {"timer": None, "job": None, "ref": None, "session": None,
 
 
 # gap between closing and reopening the channel, like a manual zap
-REPLAY_GAP_MS = 600
+REPLAY_GAP_MS = 500
+RETRY_GAPS_MS = (400, 1000, 2000, 3000)
+# False for 4:2:2 feeds: they decrypt but the box can never show them
+PICTURE_EXPECTED = True
 _gap_state = {"timer": None}
 
 
-def _force_retune(session, ref):
+def _force_retune(session, ref, gap_ms=None):
     """Close `ref`, wait a moment, open it again, so Enigma2 sends a new
     PMT to the softcam. Closing and reopening in the same instant is not
     always seen as a channel change (the user then had to zap away and
@@ -791,7 +794,7 @@ def _force_retune(session, ref):
     except Exception:
         t.callback.append(_play)
     _gap_state["timer"] = t
-    t.start(REPLAY_GAP_MS, True)
+    t.start(gap_ms or REPLAY_GAP_MS, True)
 
 
 def _has_picture(session):
@@ -802,6 +805,14 @@ def _has_picture(session):
         return info.getInfo(iServiceInformation.sVideoHeight) > 0
     except Exception:
         return None
+
+
+def _needs_zap(picture, state, fresh):
+    """Zap again? A good ECM is not enough: the decoder can sit on
+    0x0 although the emu answered (seen on openATV / Vu+ Duo 4K SE)."""
+    if PICTURE_EXPECTED:
+        return picture is False
+    return state == "bad"
 
 
 def _ecm_is_fresh(since):
@@ -998,10 +1009,73 @@ def write_diag(note=""):
     return out
 
 
+def find_known_service(orb_pos, freq_mhz, pol, feed_id="", strict=False):
+    """The feed's service from the receiver's own service list, found
+    by satellite / frequency / polarisation. Used when the quick scan
+    comes back with nothing although the service is already known (the
+    scan only lists what it newly finds). None when not found."""
+    try:
+        from enigma import eServiceCenter, eServiceReference
+        orb = int(orb_pos)
+        freq = int(freq_mhz)
+        vertical = str(pol).strip().upper().startswith(("V", "R", "1"))
+        ns = ((orb & 0xFFFF) << 16) | (freq & 0x7FFF) | (0x8000 if vertical else 0)
+        center = eServiceCenter.getInstance()
+        types = ("1:7:1:0:0:0:0:0:0:0:(type == 1) || (type == 17) || "
+                 "(type == 22) || (type == 25) || (type == 31) || "
+                 "(type == 134) || (type == 195)")
+        sats = center.list(eServiceReference(
+            types + " FROM SATELLITES ORDER BY satellitePosition"))
+        if sats is None:
+            return None
+        found = []
+        for _ in range(400):
+            sat = sats.getNext()
+            if sat is None or not sat.valid():
+                break
+            if ("satellitePosition == %d" % orb) not in sat.toString():
+                continue
+            lst = center.list(sat)
+            if lst is None:
+                continue
+            for _i in range(3000):
+                s = lst.getNext()
+                if s is None or not s.valid():
+                    break
+                parts = s.toString().split(":")
+                if len(parts) > 6 and parts[0] == "1" and parts[1] == "0":
+                    try:
+                        if int(parts[6], 16) == ns:
+                            found.append(s)
+                    except Exception:
+                        pass
+            break
+        log_debug("known service lookup: ns=%08X found=%d" % (ns, len(found)))
+        if not found:
+            return None
+        fid = (feed_id or "").strip().lower()
+        if len(found) == 1:
+            return found[0]
+        if fid:
+            try:
+                from ServiceReference import ServiceReference
+                for s in found:
+                    if fid in (ServiceReference(s).getServiceName() or "").lower():
+                        return s
+            except Exception:
+                pass
+        # strict: several services and none is clearly the feed -> let
+        # the caller scan instead of guessing
+        return None if strict else found[0]
+    except Exception as e:
+        log_debug("known service lookup err: %s" % e)
+        return None
+
+
 _check_state = {"timer": None}
 
 
-def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=4):
+def schedule_ecm_check(session, ref=None, delay_ms=2200, tries=5):
     """After a feed was opened: while there is no picture (or the emu
     answers with a dummy CW) zap to it again, like the user would. When
     that does not help and the CW is dummy, say where the diagnosis is.
@@ -1033,18 +1107,18 @@ def schedule_ecm_check(session, ref=None, delay_ms=3000, tries=4):
             log_debug("ecm check: %s %s" % (state, d.get("reader", "") if d else ""))
             picture = _has_picture(session)
             fresh_good = state == "good" and _ecm_is_fresh(since[0])
-            if picture or fresh_good:
-                # 4:2:2 feeds decrypt but never show a picture
-                write_diag("decrypting OK")
-                return
-            if picture is None and state != "bad":
+            if not _needs_zap(picture, state, fresh_good):
+                if picture or fresh_good:
+                    write_diag("decrypting OK")
                 return
             left[0] -= 1
             if left[0] > 0:
-                log_debug("ecm check: no picture yet -> zap again")
+                n = tries - left[0]
+                gap = RETRY_GAPS_MS[min(n, len(RETRY_GAPS_MS)) - 1]
+                log_debug("ecm check: no picture (ecm %s) -> zap again #%d, gap %dms" % (state, n, gap))
                 since[0] = time.time()
-                _force_retune(session, ref)
-                st["timer"].start(delay_ms, True)
+                _force_retune(session, ref, gap)
+                st["timer"].start(delay_ms + gap, True)
                 return
             if state != "bad":
                 write_diag("no picture after %d tries" % tries)

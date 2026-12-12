@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.30
+Online4Tech Feeds Plugin for Enigma2 v1.0.33
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -1647,7 +1647,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.30"
+    PLUGIN_VERSION = "1.0.33"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 

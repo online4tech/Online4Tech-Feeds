@@ -1243,6 +1243,7 @@ def open_feed_fast(session, feed, on_zapped=None):
         # v1.0.14: stop a stale wait-mode pusher from an earlier
         # GREEN session before scanning (see _stop_pusher).
         _stop_pusher()
+        _sk.PICTURE_EXPECTED = (str(feed.get('format', '')) != '4:2:2')
         satpos = _position_to_int(feed.get('position', '0'))
         feid, sat_idx = _get_tuner_for_position(satpos)
         if feid is None:
@@ -1261,7 +1262,7 @@ def open_feed_fast(session, feed, on_zapped=None):
         log_debug("fast open: scanning feid=%d freq=%s sr=%s" % (
             feid, feed.get('freq', ''), feed.get('sr', '')))
 
-        def _scan_done(answer=None):
+        def _scan_done(answer=None, known=None):
             # v1.0.14 diagnostics: how long the scan ran and how
             # many services are in LastScanned now. A False after
             # ~1 s with 0 services = the scan aborted before it
@@ -1278,16 +1279,23 @@ def open_feed_fast(session, feed, on_zapped=None):
                 _n = -1
             log_debug("fast open scan finished: %s (elapsed=%.1fs, lastscanned=%d)" % (
                 str(answer), _elapsed, _n))
-            if answer is not True:
+            first = known
+            if first is None and answer is True:
+                first = _first_last_scanned_service(feed)
+            if first is None:
+                # the scan lists only NEW services; one that is already in the
+                # receiver's list (or a scan cut short) comes back empty, so look
+                # the feed up there instead of giving up
+                first = _sk.find_known_service(
+                    _position_to_int(feed.get('position', '0')),
+                    feed.get('freq', 0), feed.get('pol', 'H'),
+                    feed.get('feed_id', ''))
+                if first is not None:
+                    log_debug("fast open: scan found nothing, using known service %s" % str(first))
+            if first is None:
                 session.open(MessageBox,
                     "No service found on this transponder.\n\n"
                     "Try SCAN (green) to check the signal manually.",
-                    MessageBox.TYPE_INFO, timeout=8)
-                return
-            first = _first_last_scanned_service(feed)
-            if first is None:
-                session.open(MessageBox,
-                    "Scan OK but no service found.",
                     MessageBox.TYPE_INFO, timeout=8)
                 return
             log_debug("fast open zapping to %s" % str(first))
@@ -1369,6 +1377,22 @@ def open_feed_fast(session, feed, on_zapped=None):
                     on_zapped()
                 except Exception as e:
                     log_debug("fast open on_zapped err: %s" % str(e))
+
+        # v1.1: the service is already in the receiver's list -> no scan
+        # (it costs ~5 s); just zap. A feed that is not known, or has
+        # several candidates, is scanned as before.
+        try:
+            _known = _sk.find_known_service(
+                _position_to_int(feed.get('position', '0')),
+                feed.get('freq', 0), feed.get('pol', 'H'),
+                feed.get('feed_id', ''), strict=True)
+        except Exception as e:
+            _known = None
+            log_debug("fast open known lookup err: %s" % str(e))
+        if _known is not None:
+            log_debug("fast open: service already known, skipping the scan")
+            _scan_done(True, _known)
+            return
 
         # v1.0.9: stop the currently playing service BEFORE opening
         # the ServiceScan — the scan needs the tuner, and the playing
