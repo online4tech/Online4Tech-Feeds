@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.35
+Online4Tech Feeds Plugin for Enigma2 v1.0.36
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -86,7 +86,7 @@ try:
     from . import orbit
     from . import tuner
     from . import table
-    from . import titles
+    from . import events
 except ImportError:
     # Standalone load (e.g. the offline test harness loads plugin.py
     # as a top-level module, so relative imports fail): fall back to
@@ -97,7 +97,7 @@ except ImportError:
     import orbit
     import tuner
     import table
-    import titles
+    import events
 
 # v1.0.7 favourites (guarded: the list works without it).
 try:
@@ -1652,7 +1652,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.35"
+    PLUGIN_VERSION = "1.0.36"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
@@ -1680,11 +1680,8 @@ class Online4TechFeedsList(Screen):
         self.page_start = 0
         self.feeds_per_page = (table.ROWS if self._view == "table"
                                else orbit.CARDS)
-        if self._view == "table":
-            try:
-                titles.load(_get_m3u_dir())
-            except Exception as e:
-                log_debug("titles load err: %s" % str(e))
+        # v1.0.36: competition / event names by feed.
+        self._events = {}
         # v1.0.26: satellite picked on the orbit line (None = all).
         self._orbit_pos = None
         # v1.0.34: the filter tab of the table skin.
@@ -2087,7 +2084,8 @@ class Online4TechFeedsList(Screen):
                 }
             else:
                 self._feeds_fetch_result = {
-                    "ok": True, "text": response.text
+                    "ok": True, "text": response.text,
+                    "events": events.fetch(requests.get)
                 }
         except Exception as exc:
             self._feeds_fetch_result = {
@@ -2146,6 +2144,8 @@ class Online4TechFeedsList(Screen):
             except Exception:
                 prev_sel_key = None
 
+            if res.get("events") is not None:
+                self._events = res["events"]
             content = res.get("text", "")
             raw_lines = [line.strip() for line in content.splitlines() if line.strip()]
             lines = filter_expired_feeds(raw_lines, max_age_hours=FEED_MAX_AGE_HOURS)
@@ -2348,11 +2348,7 @@ class Online4TechFeedsList(Screen):
     def _poll_shots(self):
         if self._closed:
             return
-        if self._view == "table":
-            if titles.take_update():
-                self.update_list()
-                self.update_details()
-        elif self._shots.take_update():
+        if self._view == "orbit" and self._shots.take_update():
             self._draw_shots()
 
     def _draw_shots(self):
@@ -2568,11 +2564,13 @@ class Online4TechFeedsList(Screen):
         if self._view == "tuner":
             # left/right walk along the dial, so keep frequency order
             lines = sorted(lines, key=self._frequency_of)
-        if self._view == "table" and self._chip != "all":
-            stamps = dict((l, self._stamp_of(l)) for l in lines)
-            newest = max([t for t in stamps.values() if t] or [None])
-            return [l for l in lines
-                    if table.matches(self._chip, l, stamps[l], newest)]
+        if self._view == "table":
+            if self._chip != "all":
+                stamps = dict((l, self._stamp_of(l)) for l in lines)
+                newest = max([t for t in stamps.values() if t] or [None])
+                lines = [l for l in lines
+                         if table.matches(self._chip, l, stamps[l], newest)]
+            return events.grouped(self._events, lines)
         if self._orbit_pos is not None:
             picked = [l for l in lines
                       if self._feed_position_for_line(l) == self._orbit_pos]
@@ -2811,73 +2809,79 @@ class Online4TechFeedsList(Screen):
             pass
         total = len(self.allfeeds)
         table.draw_chips(self, self._chip)
-        rows = table.ROWS
-        self.page_start = (self.current_index // rows) * rows
+        pages = events.pages(
+            [events.lookup(self._events, l)["comp"] for l in self.allfeeds],
+            table.ROWS)
+        number, page = 0, []
+        for number, page in enumerate(pages):
+            if ("feed", self.current_index) in page:
+                break
         self["page_counter"].setText(
-            "%d/%d" % (self.page_start // rows + 1,
-                       (total + rows - 1) // rows) if total else "")
-        if total:
-            table.move_selection(self, self.current_index - self.page_start)
-        else:
-            self["row_sel"].hide()
-
-        unnamed = []
-        for i in range(1, rows + 1):
-            idx = self.page_start + i - 1
-            feed = self._parse_feed_at(idx) if idx < total else None
-            if not feed:
-                table.clear_row(self, i)
+            "%d/%d" % (number + 1, len(pages)) if total else "")
+        self["row_sel"].hide()
+        for i in range(1, table.ROWS + 1):
+            table.clear_row(self, i)
+            if i > len(page):
                 continue
-            line = self.allfeeds[idx]
-            sat = feed["sat"]
-            if not sat or sat == "0":
-                sat = POSITION_FIX.get(feed["position"], sat)
-            name, orbital = table.satellite(
-                sat, get_short_sat_name(sat, feed["position"]))
-            source = feed["feed_id"] or feed["name"]
-            written = titles.get(source)
-            if written:
-                event, sub = written
-            else:
-                unnamed.append(source)
-                event = tuner.readable(source)
-                sub = tuner.readable(feed["name"]) if feed["feed_id"] else ""
+            kind, value = page[i - 1]
+            if kind == "head":
+                self["row_head_%d" % i].setText(value)
+                continue
+            if value == self.current_index:
+                table.move_selection(self, i - 1)
+            self._draw_table_row(i, value)
 
-            key = self._feed_key_for_line(line)
-            state, color = "متاح", 0x34d399
-            if key and (key in self._o4tfeeds_bouquet_keys or
-                        key in self._o4tfeeds_fav_keys):
-                state, color = "محفوظ", 0xfbbf24
-            elif key and key in self._o4tfeeds_searched_keys:
-                state, color = "اتفتح", 0xfde047
-            elif key and key in self._o4tfeeds_new_keys:
-                state, color = "جديد", 0x45d6f5
-            stamp = self._stamp_of(line)
+    def _draw_table_row(self, i, idx):
+        feed = self._parse_feed_at(idx)
+        if not feed:
+            return
+        line = self.allfeeds[idx]
+        info = events.lookup(self._events, line)
+        sat = feed["sat"]
+        if not sat or sat == "0":
+            sat = POSITION_FIX.get(feed["position"], sat)
+        name, orbital = table.satellite(
+            sat, get_short_sat_name(sat, feed["position"]))
+        service = tuner.readable(feed["feed_id"] or feed["name"])
+        second = tuner.readable(feed["name"]) if feed["feed_id"] else ""
 
-            values = {
-                "event": event, "sub": sub, "sat": name, "orbit": orbital,
-                "freq": "%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]),
-                "kind": feed["format"],
-                "biss": "BISS:", "key": table.key_line(feed["cw"]),
-                "state": "● " + state,
-                "time": stamp.strftime("%H:%M") if stamp else "",
-            }
-            for cell, value in values.items():
-                self["row_%s_%d" % (cell, i)].setText(value)
-            try:
-                self["row_state_%d" % i].instance.setForegroundColor(
-                    gRGB(color))
-            except Exception:
-                pass
-        titles.request(unnamed, requests.post)
+        key = self._feed_key_for_line(line)
+        state, color = "متاح", 0x34d399
+        if info["off"]:
+            state, color = "متوقف", 0xff4d4f
+        elif key and (key in self._o4tfeeds_bouquet_keys or
+                      key in self._o4tfeeds_fav_keys):
+            state, color = "محفوظ", 0xfbbf24
+        elif key and key in self._o4tfeeds_searched_keys:
+            state, color = "اتفتح", 0xfde047
+        elif key and key in self._o4tfeeds_new_keys:
+            state, color = "جديد", 0x45d6f5
+        stamp = self._stamp_of(line)
+
+        values = {
+            "event": info["event"] or service,
+            "sub": service if info["event"] else second,
+            "sat": name, "orbit": orbital,
+            "freq": "%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]),
+            "kind": feed["format"],
+            "biss": "BISS:", "key": table.key_line(feed["cw"]),
+            "state": "● " + state,
+            "time": stamp.strftime("%H:%M") if stamp else "",
+        }
+        for cell, value in values.items():
+            self["row_%s_%d" % (cell, i)].setText(value)
+        try:
+            self["row_state_%d" % i].instance.setForegroundColor(gRGB(color))
+        except Exception:
+            pass
 
     def _show_table_details(self, line, feed_id, title, freq, pol, sr,
                             cw_key, feed_datetime):
-        written = titles.get(feed_id or title)
+        info = events.lookup(self._events, line)
         self["label_id"].setText(
             "%s | %s %s %s" % (self._feed_type_for_line(line), freq, pol, sr))
         self["label_category"].setText(
-            written[0] if written else tuner.readable(feed_id or title))
+            info["event"] or tuner.readable(feed_id or title))
         self["label_tags"].setText("CW %s" % table.key_line(cw_key))
         self["label_datetime"].setText(feed_datetime)
 
@@ -2952,7 +2956,8 @@ class Online4TechFeedsList(Screen):
             self["card_sat_%d" % i].setText(
                 get_short_sat_name(sat, feed["position"]))
             name = self["card_name_%d" % i]
-            name.setText(feed["feed_id"] or feed["name"])
+            name.setText(events.lookup(self._events, line)["event"]
+                         or feed["feed_id"] or feed["name"])
             try:
                 name.instance.setForegroundColor(gRGB(color))
             except Exception:
@@ -3000,7 +3005,7 @@ class Online4TechFeedsList(Screen):
         if not feed_id:
             feed_id = parts[4].strip() if len(parts) > 4 else ""
             
-        if "4:2" in feed_id or "HD" in feed_id or "1920" in feed_id:
+        if "4:2" in feed_id or "4.2" in feed_id or "HD" in feed_id or "1920" in feed_id:
             feed_id = ""
         source_id = feed_id
 
@@ -3024,6 +3029,13 @@ class Online4TechFeedsList(Screen):
             self._show_table_details(line, source_id, title, freq, pol, sr,
                                      cw_key, feed_datetime)
             return
+        info = events.lookup(self._events, line)
+        if info["event"]:
+            # event on top, competition and service name under it
+            title = "  ·  ".join(
+                p for p in (info["comp"], source_id or title) if p)
+            feed_id = feed_id.replace(source_id, "") if source_id else ""
+            feed_id = (feed_id + info["event"]) if source_id else info["event"]
         if self._view == "tuner":
             self._show_tuner_details(line, feed_id, title, sat_label,
                                      freq, pol, sr, cw_key, feed_datetime)
@@ -3528,7 +3540,7 @@ class Online4TechFeedsList(Screen):
             feed_id = parts[5].strip() if len(parts) > 5 else ""
             if not feed_id:
                 feed_id = parts[4].strip() if len(parts) > 4 else ""
-            if "4:2" in feed_id or "HD" in feed_id or "1920" in feed_id:
+            if "4:2" in feed_id or "4.2" in feed_id or "HD" in feed_id or "1920" in feed_id:
                 feed_id = ""
 
             return {

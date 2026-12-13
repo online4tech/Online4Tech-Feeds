@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Table skin (v1.0.35): the layout of the Online4Tech mockup - filter
+"""Table skin (v1.0.36): the layout of the Online4Tech mockup - filter
 tabs, one feed per row, the open channel and its signal on the side."""
 
 from datetime import timedelta
@@ -114,6 +114,8 @@ def build_skin(plugin_dir, font):
     pic("row_sel", 118, ROW_Y, 1285, 92, 2, "row_sel")
     for i in range(1, ROWS + 1):
         y = ROW_Y + ROW_H * (i - 1)
+        text(139, y + 24, 1240, 46, 29, ACCENT, name="row_head_%d" % i,
+             align="right")
         for cell, (x, top, w, h, size, color, align) in CELL_PLAN.items():
             text(x, y + top, w, h, size, color, align=align,
                  name="row_%s_%d" % (cell, i))
@@ -157,7 +159,8 @@ def widget_names():
     labels = ["version_label", "feed_count", "page_counter", "header_text",
               "label_category", "label_id", "label_tags", "label_datetime"]
     labels += ["row_%s_%d" % (c, i)
-               for c in CELL_PLAN for i in range(1, ROWS + 1)]
+               for c in list(CELL_PLAN) + ["head"]
+               for i in range(1, ROWS + 1)]
     pixmaps = ["row_sel"] + ["chip_on_%d" % i
                              for i in range(1, len(CHIPS) + 1)]
     return labels, pixmaps
@@ -208,7 +211,7 @@ def satellite(label, short):
 
 
 def clear_row(screen, i):
-    for c in CELL_PLAN:
+    for c in list(CELL_PLAN) + ["head"]:
         screen["row_%s_%d" % (c, i)].setText("")
 
 
