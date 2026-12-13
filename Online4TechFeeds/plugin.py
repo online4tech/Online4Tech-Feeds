@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.36
+Online4Tech Feeds Plugin for Enigma2 v1.0.37
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -1652,7 +1652,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.36"
+    PLUGIN_VERSION = "1.0.37"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
@@ -2571,6 +2571,9 @@ class Online4TechFeedsList(Screen):
                 lines = [l for l in lines
                          if table.matches(self._chip, l, stamps[l], newest)]
             return events.grouped(self._events, lines)
+        elif self._view == "orbit":
+            # cards of one competition sit next to each other
+            lines = events.grouped(self._events, lines)
         if self._orbit_pos is not None:
             picked = [l for l in lines
                       if self._feed_position_for_line(l) == self._orbit_pos]
@@ -2859,8 +2862,8 @@ class Online4TechFeedsList(Screen):
         stamp = self._stamp_of(line)
 
         values = {
-            "event": info["event"] or service,
-            "sub": service if info["event"] else second,
+            "event": events.title(info),
+            "sub": service or second,
             "sat": name, "orbit": orbital,
             "freq": "%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]),
             "kind": feed["format"],
@@ -2880,8 +2883,7 @@ class Online4TechFeedsList(Screen):
         info = events.lookup(self._events, line)
         self["label_id"].setText(
             "%s | %s %s %s" % (self._feed_type_for_line(line), freq, pol, sr))
-        self["label_category"].setText(
-            info["event"] or tuner.readable(feed_id or title))
+        self["label_category"].setText(events.title(info))
         self["label_tags"].setText("CW %s" % table.key_line(cw_key))
         self["label_datetime"].setText(feed_datetime)
 
@@ -2956,15 +2958,16 @@ class Online4TechFeedsList(Screen):
             self["card_sat_%d" % i].setText(
                 get_short_sat_name(sat, feed["position"]))
             name = self["card_name_%d" % i]
-            name.setText(events.lookup(self._events, line)["event"]
-                         or feed["feed_id"] or feed["name"])
+            info = events.lookup(self._events, line)
+            name.setText(events.title(info))
             try:
                 name.instance.setForegroundColor(gRGB(color))
             except Exception:
                 pass
             self["card_freq_%d" % i].setText(
                 "%s %s %s" % (feed["freq"], feed["pol"], feed["sr"]))
-            self["card_tag_%d" % i].setText("   ".join(tags))
+            self["card_tag_%d" % i].setText(
+                "   ".join([events.heading(info)] + tags))
             if saved:
                 self["card_chk_%d" % i].show()
             else:
@@ -3029,13 +3032,11 @@ class Online4TechFeedsList(Screen):
             self._show_table_details(line, source_id, title, freq, pol, sr,
                                      cw_key, feed_datetime)
             return
+        # every skin: the event on top, its competition under it
         info = events.lookup(self._events, line)
-        if info["event"]:
-            # event on top, competition and service name under it
-            title = "  ·  ".join(
-                p for p in (info["comp"], source_id or title) if p)
-            feed_id = feed_id.replace(source_id, "") if source_id else ""
-            feed_id = (feed_id + info["event"]) if source_id else info["event"]
+        title = "%s  ·  %s" % (events.heading(info), source_id or title)
+        mark = feed_id[:-len(source_id)] if source_id else feed_id
+        feed_id = mark + events.title(info)
         if self._view == "tuner":
             self._show_tuner_details(line, feed_id, title, sat_label,
                                      freq, pol, sr, cw_key, feed_datetime)

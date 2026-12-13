@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Table skin (v1.0.36): the layout of the Online4Tech mockup - filter
+"""Table skin (v1.0.37): the layout of the Online4Tech mockup - filter
 tabs, one feed per row, the open channel and its signal on the side."""
 
 from datetime import timedelta

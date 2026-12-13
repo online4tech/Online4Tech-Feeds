@@ -6,6 +6,8 @@ always come from the feed line itself."""
 URL = ("https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/"
        "feeds-data/events.json")
 NONE = "غير مصنف"
+# the title when the source wrote no event: never the feed's own name
+UNKNOWN = "الحدث غير محدد"
 
 
 def _native(value):
@@ -38,6 +40,14 @@ def key(line):
 
 def lookup(data, line):
     return data.get(key(line)) or {"comp": "", "event": "", "off": False}
+
+
+def title(info):
+    return info["event"] or UNKNOWN
+
+
+def heading(info):
+    return info["comp"] or NONE
 
 
 def grouped(data, lines):

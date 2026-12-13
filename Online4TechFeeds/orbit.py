@@ -97,7 +97,7 @@ def build_skin(plugin_dir, font):
                    % (i, x + 4, CARD_Y + 4, SHOT_SIZE[0], SHOT_SIZE[1]))
         text(x + 12, CARD_Y + 106, 150, 28, 18, "#e6f0f6",
              name="card_sat_%d" % i, align="center", z=6, bg="#07121a")
-        text(x + 16, CARD_Y + 146, 307, 40, 24, "#ffffff",
+        text(x + 12, CARD_Y + 146, 315, 40, 21, "#ffffff",
              name="card_name_%d" % i, face="Regular")
         text(x + 16, CARD_Y + 188, 307, 32, 21, "#9fbccd",
              name="card_freq_%d" % i)
