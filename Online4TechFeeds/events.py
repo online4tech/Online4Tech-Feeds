@@ -3,6 +3,9 @@
 (branch feeds-data). The receiver only looks them up; frequency and key
 always come from the feed line itself."""
 
+from datetime import datetime, timedelta
+from email.utils import parsedate
+
 URL = ("https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/"
        "feeds-data/events.json")
 NONE = "غير مصنف"
@@ -64,20 +67,28 @@ def grouped(data, lines):
     return [line for name in order for line in groups[name]]
 
 
-def pages(names, rows):
-    """names[i] is the competition of feed i. -> pages of slots, each
-    ("head", name) or ("feed", i). A page starts with its heading, and a
-    heading is never the last slot."""
-    out, page, shown = [], [], None
-    for index, name in enumerate(names):
-        need = 1 if page and name == shown else 2
-        if len(page) + need > rows:
-            out.append(page)
-            page = []
-        if not page or name != shown:
-            page.append(("head", name or NONE))
-            shown = name
-        page.append(("feed", index))
-    if page:
-        out.append(page)
-    return out
+# ---- expiry -------------------------------------------------------
+
+MATCH_HOURS = 6
+# the source stamps its feeds in UTC+3
+SOURCE_UTC_OFFSET = 3
+MATCH_WORDS = ("دوري", "كرة", "هوكي", "الرجبي", "تحت 17", "القارات")
+
+
+def is_match(info, line):
+    """A game with two sides, which is over a few hours after it starts."""
+    parts = [p.strip() for p in line.split("=", 9)] + [""] * 10
+    names = " %s %s " % (parts[5], parts[6])
+    return ("×" in info["event"]
+            or any(w in info["comp"] for w in MATCH_WORDS)
+            or "🆚" in names or " vs " in names.lower()
+            or " v " in names.lower())
+
+
+def server_time(header):
+    """The HTTP Date header as the source's local time, so that the
+    receiver's own clock does not matter. None when unusable."""
+    parsed = parsedate(header or "")
+    if not parsed:
+        return None
+    return datetime(*parsed[:6]) + timedelta(hours=SOURCE_UTC_OFFSET)
