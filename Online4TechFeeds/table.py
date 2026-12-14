@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Table skin (v1.0.39): competition badge over the event in every row,
+"""Table skin (v1.0.40): competition badge over the event in every row,
 the selected satellite and the open channel on the side."""
 
 from enigma import ePoint, eSize
@@ -45,13 +45,14 @@ CELL_PLAN = {
     "kind": (678, 66, 190, 32, 22, SOFT, "left"),
     "biss": (874, 18, 300, 44, 30, INK, "left"),
     "key": (874, 66, 300, 32, 22, SOFT, "left"),
-    "state": (1180, 18, 128, 44, 27, INK, "center"),
+    "state": (1216, 18, 98, 44, 25, INK, "center"),
     "time": (1180, 66, 128, 32, 22, SOFT, "center"),
 }
+BOLD_CELLS = ("event", "sat", "freq", "biss", "state")
 BADGE_X, BADGE_Y, BADGE_H, BADGE_MAX = 75, 16, 36, 400
 
 
-def build_skin(plugin_dir, font):
+def build_skin(plugin_dir, font, bold):
     pics = plugin_dir + "/picon/table/"
     out = ['<screen name="Online4TechFeedsList" position="0,0" '
            'size="1920,1080" title="Online4Tech Feeds" flags="wfNoBorder" '
@@ -63,8 +64,13 @@ def build_skin(plugin_dir, font):
                    'alphatest="blend" zPosition="%d" />'
                    % (tag, x, y, w, h, pics, png, z))
 
-    def text(x, y, w, h, size, color, name=None, value="", face="Regular",
-             align="left", z=6, bg=None):
+    def text(x, y, w, h, size, color, name=None, value="", face=None,
+             align="left", z=6, bg=None, fit=True):
+        face = face or font
+        # grow a box that is too low for one line of this size
+        need = (size * 143 + 99) // 100
+        if fit and value + (name or "") and h < need:
+            y, h = y - (need - h) // 2, need
         tag = 'widget name="%s"' % name if name else 'eLabel text="%s"' % value
         back = ('backgroundColor="%s"' % bg) if bg else 'transparent="1"'
         out.append('<%s position="%d,%d" size="%d,%d" font="%s;%d" %s '
@@ -72,23 +78,24 @@ def build_skin(plugin_dir, font):
                    'noWrap="1" zPosition="%d" />'
                    % (tag, x, y, w, h, face, size, back, color, align, z))
 
-    def source(src, x, y, w, h, size, color, align, convert):
+    def source(src, x, y, w, h, size, color, align, convert, face=None):
         out.append('<widget source="%s" render="Label" position="%d,%d" '
                    'size="%d,%d" font="%s;%d" transparent="1" '
                    'foregroundColor="%s" halign="%s" valign="center" '
                    'zPosition="6">%s</widget>'
-                   % (src, x, y, w, h, font, size, color, align, convert))
+                   % (src, x, y, w, h, face or font, size, color, align,
+                      convert))
 
     pic("bg", 0, 0, 1920, 1080, 0)
 
     # header
-    text(162, 42, 545, 58, 46, INK, value="ONLINE4TECH FEEDS", face=font)
-    text(640, 42, 120, 58, 46, ACCENT, value="PRO", face=font)
+    text(162, 42, 545, 58, 46, INK, value="ONLINE4TECH FEEDS", face=bold)
+    text(652, 42, 120, 58, 46, ACCENT, value="PRO", face=bold)
     text(162, 108, 900, 40, 27, SOFT,
          value=u"Satellite Feeds Radar - خليك دايما اونلاين")
     source("global.CurrentTime", 1340, 60, 215, 64, 56, INK, "right",
-           '<convert type="ClockToText">Format:%H:%M</convert>')
-    text(1612, 50, 150, 56, 50, ACCENT, name="feed_count", face=font)
+           '<convert type="ClockToText">Format:%H:%M</convert>', bold)
+    text(1612, 50, 150, 56, 50, ACCENT, name="feed_count", face=bold)
     text(1612, 108, 170, 30, 20, SOFT, value="FEEDS ACTIVE")
     text(1790, 62, 100, 30, 20, SOFT, value="SNR", align="center")
     source("session.FrontendStatus", 1790, 96, 100, 36, 28, "#34d399",
@@ -115,7 +122,7 @@ def build_skin(plugin_dir, font):
                                   ("biss", u"الشفرة", "Encryption &amp; BISS"),
                                   ("state", u"الحالة", "Status")):
         x, _, w, _, _, _, align = CELL_PLAN[name]
-        text(x, 304, w, 40, 28, INK, value=arabic, align=align)
+        text(x, 304, w, 40, 28, INK, value=arabic, align=align, face=bold)
         text(x, 346, w, 34, 23, SOFT, value=english, align=align)
     text(1190, 268, 128, 24, 18, SOFT, name="page_counter", align="right")
 
@@ -123,13 +130,17 @@ def build_skin(plugin_dir, font):
     for i in range(1, ROWS + 1):
         y = ROW_Y + ROW_H * (i - 1)
         text(BADGE_X, y + BADGE_Y, BADGE_MAX, BADGE_H, 23, INK,
-             name="row_badge_%d" % i, align="center", bg="#4a5a72")
+             name="row_badge_%d" % i, align="center", bg="#4a5a72",
+             face=bold, fit=False)
         for cell, (x, top, w, h, size, color, align) in CELL_PLAN.items():
             text(x, y + top, w, h, size, color, align=align,
-                 name="row_%s_%d" % (cell, i))
+                 name="row_%s_%d" % (cell, i),
+                 face=bold if cell in BOLD_CELLS else font)
+        text(1188, y + 8, 30, 66, 46, "#34d399", name="row_dot_%d" % i,
+             face=bold, align="center")
 
     # side panel: the selected satellite, then the channel on the tuner
-    text(1718, 244, 140, 40, 30, INK, name="label_satpos", face=font)
+    text(1718, 244, 140, 40, 30, INK, name="label_satpos", face=bold)
     text(1718, 286, 150, 30, 20, SOFT, name="label_satname")
     text(1430, 462, 250, 34, 20, INK, value=u"القناة المفتوحة دلوقتي",
          align="center", bg="#c02636")
@@ -173,7 +184,7 @@ def widget_names():
               "label_category", "label_id", "label_tags", "label_datetime",
               "label_satpos", "label_satname"]
     labels += ["row_%s_%d" % (c, i)
-               for c in list(CELL_PLAN) + ["badge"]
+               for c in list(CELL_PLAN) + ["badge", "dot"]
                for i in range(1, ROWS + 1)]
     pixmaps = ["row_sel"] + ["chip_on_%d" % i
                              for i in range(1, len(CHIPS) + 1)]
@@ -255,7 +266,7 @@ def satellite(label, short):
 
 
 def clear_row(screen, i):
-    for c in list(CELL_PLAN) + ["badge"]:
+    for c in list(CELL_PLAN) + ["badge", "dot"]:
         screen["row_%s_%d" % (c, i)].setText("")
     screen["row_badge_%d" % i].hide()
 

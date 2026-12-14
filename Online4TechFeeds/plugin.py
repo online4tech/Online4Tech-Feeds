@@ -1,7 +1,7 @@
 #!/usr/bin/python
 # -*- coding: utf-8 -*-
 """
-Online4Tech Feeds Plugin for Enigma2 v1.0.39
+Online4Tech Feeds Plugin for Enigma2 v1.0.40
 Sports Feed Viewer - Final Step-by-Step Fixes
 """
 
@@ -78,6 +78,27 @@ try:
         O4T_CLOCK_FONT = "O4THead"
 except Exception:
     O4T_CLOCK_FONT = "Regular"
+
+
+def _add_o4t_font(filename, name):
+    """Register a font shipped in fonts/; "Regular" when that fails."""
+    path = os.path.join(plugin_dir, "fonts", filename)
+    try:
+        from enigma import addFont
+        if os.path.exists(path):
+            try:
+                addFont(path, name, 100, False)
+            except TypeError:
+                addFont(path, name, 100, False, 0)
+            return name
+    except Exception:
+        pass
+    return "Regular"
+
+
+# the table skin's Arabic + Latin family
+O4T_SANS = _add_o4t_font("O4TSans-Regular.ttf", "O4TSans")
+O4T_SANS_BOLD = _add_o4t_font("O4TSans-Bold.ttf", "O4TSansBold")
 
 try:
     from . import signalfinder
@@ -1669,7 +1690,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.39"
+    PLUGIN_VERSION = "1.0.40"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
@@ -1677,7 +1698,7 @@ class Online4TechFeedsList(Screen):
     # harness (it reads cls.skin); __init__ still sets self.skin.
     skin = skinL
     tunerSkin = tuner.build_skin(plugin_dir, O4T_CLOCK_FONT)
-    tableSkin = table.build_skin(plugin_dir, O4T_CLOCK_FONT)
+    tableSkin = table.build_skin(plugin_dir, O4T_SANS, O4T_SANS_BOLD)
 
     def __init__(self, session):
         Screen.__init__(self, session)
@@ -2873,13 +2894,16 @@ class Online4TechFeedsList(Screen):
             "freq": "%s %s" % (feed["freq"], feed["pol"]),
             "kind": "%s  %s" % (feed["sr"], feed["format"]),
             "biss": "BISS:", "key": table.key_line(feed["cw"]),
-            "state": "● " + state,
+            "state": state,
             "time": stamp.strftime("%H:%M") if stamp else "",
         }
         for cell, value in values.items():
             self["row_%s_%d" % (cell, i)].setText(value)
+        self["row_dot_%d" % i].setText("•")
         try:
-            self["row_state_%d" % i].instance.setForegroundColor(gRGB(color))
+            for part in ("state", "dot"):
+                self["row_%s_%d" % (part, i)].instance.setForegroundColor(
+                    gRGB(color))
         except Exception:
             pass
         label = self["row_badge_%d" % i]
