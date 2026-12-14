@@ -168,7 +168,7 @@ def build_skin(plugin_dir, font, bold):
 
     # colour keys
     for x, w, label in ((84, 250, u"Refresh / تحديث الفيدات"),
-                        (374, 310, u"تحديث الشفرة / Update Key"),
+                        (374, 310, u"الإشارة / Signal Finder"),
                         (724, 250, u"بحث بالقمر / Search Sat"),
                         (1019, 250, u"Settings / الإعدادات")):
         text(x, 1028, w, 44, 22, SOFT, value=label)

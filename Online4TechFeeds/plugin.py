@@ -1690,7 +1690,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.42"
+    PLUGIN_VERSION = "1.0.43"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
@@ -1730,7 +1730,7 @@ class Online4TechFeedsList(Screen):
         colors = {"green": self.feedscanall, "blue": self.clear_keys,
                   "yellow": self.update_plugin, "red": self.cancel}
         if self._view == "table":
-            colors = {"red": self.refresh, "green": self.feedopenfast,
+            colors = {"red": self.refresh, "green": self.feedscanall,
                       "yellow": self._open_sat_menu, "blue": self.open_menu}
         actions = {
                 "up": self.keyUp,
@@ -1802,6 +1802,7 @@ class Online4TechFeedsList(Screen):
         # bouquets.tv registration cannot hide the favourites.
         try:
             if favorites is not None:
+                favorites.purge_old()
                 favorites.rebuild_bouquet()
         except Exception as e:
             log_debug("bouquet re-assert err: %s" % str(e))
@@ -3174,6 +3175,9 @@ class Online4TechFeedsList(Screen):
             self._add_current_favorite()
         except Exception as e:
             log_debug("fast open favourite err: %s" % str(e))
+        top = getattr(self.session, "current_dialog", self)
+        if top is not None and top is not self:
+            return
         self._stop_all_timers()
         try:
             self.close()
@@ -3865,7 +3869,36 @@ class _FeedWatcher(object):
 _feed_watcher = [None]
 
 
+_purge_timer = [None]
+
+
+def _purge_favorites():
+    try:
+        if favorites is not None:
+            favorites.purge_old()
+    except Exception as e:
+        log_debug("favourites purge err: %s" % str(e))
+
+
+def _start_purge_timer():
+    """Empty old feeds from the bouquet every 10 minutes."""
+    if _purge_timer[0] is not None:
+        return
+    try:
+        timer = eTimer()
+        try:
+            timer.timeout.connect(_purge_favorites)
+        except Exception:
+            timer.callback.append(_purge_favorites)
+        timer.start(10 * 60 * 1000, False)
+        _purge_timer[0] = timer
+    except Exception as e:
+        log_debug("favourites purge timer err: %s" % str(e))
+
+
 def sessionstart(reason, session=None, **kwargs):
+    if reason == 0:
+        _start_purge_timer()
     if reason == 0 and session is not None and _feed_watcher[0] is None:
         try:
             _feed_watcher[0] = _FeedWatcher(session)

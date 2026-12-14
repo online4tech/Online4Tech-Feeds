@@ -29,7 +29,7 @@ import io
 import json
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 try:
     _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -459,6 +459,38 @@ def add_to_bouquet(service_ref, name):
         return False
 
 
+KEEP_HOURS = 12
+
+
+def purge_old(hours=KEEP_HOURS):
+    """Drop the favourites opened more than `hours` ago and rewrite
+    the bouquet. Returns how many were removed. Never raises."""
+    try:
+        data = load_favorites()
+        limit = datetime.now() - timedelta(hours=hours)
+        old = []
+        for key, entry in data.items():
+            try:
+                added = datetime.strptime(
+                    _safe_text(entry.get("added", ""))[:19],
+                    "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                continue  # no usable time: keep it
+            if added < limit:
+                old.append(key)
+        if not old:
+            return 0
+        for key in old:
+            del data[key]
+        if not _save_favorites(data):
+            return 0
+        rebuild_bouquet()
+        return len(old)
+    except Exception as e:
+        _log("favourites purge error: %s" % e)
+        return 0
+
+
 def add_favorite(feed, service_ref):
     """Record an opened feed as a favourite (JSON + bouquet).
 
@@ -487,9 +519,11 @@ def add_favorite(feed, service_ref):
             # (order position), but update the service reference
             # when it changed (same feed re-searched), then rebuild
             # the bouquet from the JSON so the order stays right.
-            if ref and ref != _safe_text(data[key].get("service_ref", "")).strip():
+            # opening it again restarts its 12 hours
+            data[key]["added"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            if ref:
                 data[key]["service_ref"] = ref
-                _save_favorites(data)
+            _save_favorites(data)
             rebuild_bouquet()
             return False
         entry = {
