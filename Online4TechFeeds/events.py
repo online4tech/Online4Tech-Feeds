@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Competition and event names, prepared by tools/classify.py on GitHub
-(branch feeds-data). The receiver only looks them up; frequency and key
-always come from the feed line itself."""
+"""Competition and event names of the feeds, read on the receiver from
+the feed lines themselves (classify.py), with ESPN's fixtures for the
+ones that name no match (fixtures.py)."""
 
 from datetime import datetime, timedelta
 from email.utils import parsedate
 
-URL = ("https://raw.githubusercontent.com/online4tech/Online4Tech-Feeds/"
-       "feeds-data/events.json")
+try:
+    from . import classify, fixtures
+except (ImportError, ValueError):
+    import classify
+    import fixtures
+
 NONE = "غير مصنف"
-# the title when the source wrote no event: never the feed's own name
-UNKNOWN = "الحدث غير محدد"
+MAX_LOOKUPS_PER_REFRESH = 8
 
 
 def _native(value):
@@ -19,24 +22,46 @@ def _native(value):
     return value
 
 
-def fetch(get):
-    """{key: {"comp", "event", "off"}}; None when it cannot be had.
-    get is requests.get."""
+def _text(value):
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    return value
+
+
+def _stamp(parts):
     try:
-        reply = get(URL, timeout=8, verify=False)
-        if reply.status_code != 200:
-            return None
-        data = reply.json()
-        return dict((_native(k), {"comp": _native(v.get("comp", "")),
-                                  "event": _native(v.get("event", "")),
-                                  "off": bool(v.get("off"))})
-                    for k, v in data.items())
-    except Exception:
+        return datetime.strptime(parts[8][:16], "%Y-%m-%d %H:%M")
+    except ValueError:
         return None
 
 
+def build(lines, get=None):
+    """{key: {"comp", "event", "off"}}. get is requests.get; without it
+    nothing is looked up online."""
+    data = {}
+    budget = [MAX_LOOKUPS_PER_REFRESH]
+    for line in lines:
+        line = line.strip()
+        try:
+            text = _text(line)
+            parts = classify.fields(text)
+            if len(parts[0].split()) < 4:
+                continue
+            item = classify.classify(text)
+            stamp = _stamp(parts)
+            if get is not None and stamp and not item["event"]:
+                item["event"] = fixtures.find(
+                    get, item["comp"], (parts[5], parts[2]), stamp, budget)
+            data[key(line)] = {"comp": _native(item["comp"]),
+                               "event": _native(item["event"]),
+                               "off": item["off"]}
+        except Exception:
+            continue  # one odd line must not lose the rest
+    return data
+
+
 def key(line):
-    """Must match key() in tools/classify.py."""
+    """The feed: tuning, service name and event text."""
     parts = [p.strip() for p in line.split("=", 9)] + [""] * 10
     return "|".join(parts[0].split()[1:4] + [parts[5], parts[6]])
 
@@ -45,8 +70,17 @@ def lookup(data, line):
     return data.get(key(line)) or {"comp": "", "event": "", "off": False}
 
 
-def title(info):
-    return info["event"] or UNKNOWN
+def feed_name(line):
+    """The name the feed came with."""
+    parts = [p.strip() for p in line.split("=", 9)] + [""] * 10
+    service = parts[5]
+    if len(service) < 3 or "4:2" in service or "4.2" in service:
+        return parts[2] or service
+    return service
+
+
+def title(info, line):
+    return info["event"] or feed_name(line)
 
 
 def heading(info):

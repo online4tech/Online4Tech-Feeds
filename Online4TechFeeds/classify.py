@@ -1,14 +1,7 @@
-#!/usr/bin/env python3
-"""feeds.txt -> events.json: competition and event of every feed, taken
-only from what the source wrote. Nothing is guessed: a feed with no
-usable text stays unclassified.
-
-    python3 tools/classify.py feeds.txt events.json
-"""
-import io
-import json
+# -*- coding: utf-8 -*-
+"""Competition and event of a feed line, taken from what the source
+wrote. Nothing is guessed here."""
 import re
-import sys
 
 # first match wins, so the narrow names come before the broad ones
 # checked before COMPETITIONS: names that a broader word would swallow
@@ -230,24 +223,3 @@ def classify(line):
             text = title
     return {"comp": competition(label, category, event), "event": text,
             "off": "offline feed" in category.lower()}
-
-
-def build(lines):
-    out = {}
-    for line in lines:
-        parts = fields(line.strip())
-        if len(parts[0].split()) < 4:
-            continue
-        item = classify(line.strip())
-        if item["comp"] or item["event"] or item["off"]:
-            out[key(parts)] = item
-    return out
-
-
-if __name__ == "__main__":
-    with io.open(sys.argv[1], encoding="utf-8") as f:
-        lines = f.read().splitlines()
-    data = build(lines)
-    with io.open(sys.argv[2], "w", encoding="utf-8") as f:
-        f.write(json.dumps(data, ensure_ascii=False, sort_keys=True))
-    print("%d of %d feeds classified" % (len(data), len([l for l in lines if l.strip()])))

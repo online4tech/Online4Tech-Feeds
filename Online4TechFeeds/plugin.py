@@ -1690,7 +1690,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.41"
+    PLUGIN_VERSION = "1.0.42"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
@@ -2123,7 +2123,8 @@ class Online4TechFeedsList(Screen):
             else:
                 self._feeds_fetch_result = {
                     "ok": True, "text": response.text,
-                    "events": events.fetch(requests.get),
+                    "events": events.build(
+                        response.text.splitlines(), requests.get),
                     "now": events.server_time(response.headers.get("Date"))
                 }
         except Exception as exc:
@@ -2889,7 +2890,7 @@ class Online4TechFeedsList(Screen):
         stamp = self._stamp_of(line)
 
         values = {
-            "event": events.title(info),
+            "event": events.title(info, line),
             "sat": orbital.strip("()"), "orbit": name,
             "freq": "%s %s" % (feed["freq"], feed["pol"]),
             "kind": "%s  %s" % (feed["sr"], feed["format"]),
@@ -2929,7 +2930,7 @@ class Online4TechFeedsList(Screen):
             self["label_satpos"].setText(orbital.strip("()"))
             self["label_satname"].setText(name)
         self["label_id"].setText(self._feed_type_for_line(line))
-        self["label_category"].setText(events.title(info))
+        self["label_category"].setText(events.title(info, line))
         self["label_tags"].setText(table.key_line(cw_key))
         self["label_datetime"].setText(feed_datetime)
 
@@ -3005,7 +3006,7 @@ class Online4TechFeedsList(Screen):
                 get_short_sat_name(sat, feed["position"]))
             name = self["card_name_%d" % i]
             info = events.lookup(self._events, line)
-            name.setText(events.title(info))
+            name.setText(events.title(info, line))
             try:
                 name.instance.setForegroundColor(gRGB(color))
             except Exception:
@@ -3083,7 +3084,7 @@ class Online4TechFeedsList(Screen):
         info = events.lookup(self._events, line)
         title = "%s  ·  %s" % (events.heading(info), source_id or title)
         mark = feed_id[:-len(source_id)] if source_id else feed_id
-        feed_id = mark + events.title(info)
+        feed_id = mark + events.title(info, line)
         if self._view == "tuner":
             self._show_tuner_details(line, feed_id, title, sat_label,
                                      freq, pol, sr, cw_key, feed_datetime)
