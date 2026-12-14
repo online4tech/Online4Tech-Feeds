@@ -1690,7 +1690,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.40"
+    PLUGIN_VERSION = "1.0.41"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 

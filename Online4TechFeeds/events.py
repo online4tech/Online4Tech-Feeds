@@ -70,8 +70,8 @@ def grouped(data, lines):
 # ---- expiry -------------------------------------------------------
 
 MATCH_HOURS = 6
-# the source stamps its feeds in UTC+3
-SOURCE_UTC_OFFSET = 3
+# the source stamps its feeds in Egypt's winter time, UTC+2
+SOURCE_UTC_OFFSET = 2
 MATCH_WORDS = ("دوري", "كرة", "هوكي", "الرجبي", "تحت 17", "القارات")
 
 

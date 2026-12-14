@@ -21,11 +21,14 @@ CHIPS = (("all", u"All / الكل", 50, 104),
          ("badr", u"Badr &amp; Astra", 1182, 140))
 
 FOOTBALL = ("football", "uefa", "fifa", "liga", "bundesliga", "serie a",
-            "premier league", u"⚽")
+            "premier league", "eredivisie", "1. lig", "ekstraklasa", u"كرة قدم",
+            u"⚽")
 SPORTS = ("sport", "rugby", "basket", "tennis", "golf", "motor", "cycling",
           "handball", "volley", "hockey", "boxing", "ufc", "mma", "cricket",
           "athletic", "racing", "ski", "olympic", "wrestling", "baseball",
-          "snooker", "equestrian", "badminton", "nhl")
+          "snooker", "equestrian", "badminton", "nhl", "nfl", "t20", "darts",
+          "isu ", "fis ", u"كرة سلة", u"كرة طائرة", u"كرة يد", u"رجبي",
+          u"رياض", u"فنون", u"فروسية", u"دراجات", u"كريكيت")
 NEWS = ("news", "reuters", "aptn", "parliament")
 
 # badge colour of a competition: first matching word wins
@@ -206,7 +209,8 @@ def matches(chip, line):
     if chip == "badr":
         low = fields[3].lower()
         return "badr" in low or "astra" in low or "es'hail" in low
-    words = " %s %s %s " % (fields[2], fields[4], fields[5])
+    words = " %s %s %s %s %s " % (fields[2], fields[4], fields[5],
+                                 fields[6], fields[7])
     words = words.lower()
     try:
         words = words.decode("utf-8")  # Python 2
@@ -214,9 +218,10 @@ def matches(chip, line):
         pass
     if chip == "news":
         return _has(NEWS, words)
+    football = _has(FOOTBALL, words) and "nfl" not in words
     if chip == "football":
-        return _has(FOOTBALL, words)
-    return _has(SPORTS, words) and not _has(FOOTBALL, words)
+        return football
+    return _has(SPORTS, words) and not football
 
 
 def chip_ids():
