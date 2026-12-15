@@ -1690,7 +1690,7 @@ class Online4TechFeedsOptionsBox(Screen):
 
 
 class Online4TechFeedsList(Screen):
-    PLUGIN_VERSION = "1.0.43"
+    PLUGIN_VERSION = "1.0.44"
 
     skinL = orbit.build_skin(plugin_dir, O4T_CLOCK_FONT)
 
@@ -1740,11 +1740,17 @@ class Online4TechFeedsList(Screen):
                 "ok": self.feedopenfast,
                 "cancel": self.cancel,
                 "menu": self.open_menu,
+                "0": self._toggle_biss_peek,
         }
         actions.update(colors)
         self["myActionsMap"] = ActionMap(
             ["DirectionActions", "ColorActions", "OkCancelActions",
-             "MenuActions"], actions, -1)
+             "MenuActions", "NumberActions"], actions, -1)
+
+        # v1.0.44: BISS masked by default (screenshots stay clean);
+        # press 0 to peek for this session, menu toggles the default.
+        self._hide_biss = _o4t_setting("hide_biss", True)
+        self._biss_peek = False
 
         if self._view == "tuner":
             labels, pixmaps = tuner.widget_names()
@@ -1936,8 +1942,16 @@ class Online4TechFeedsList(Screen):
         }.get(getattr(self, "_o4tfeeds_feed_type", "both"), "Both")
         skin_label = "Skin: " + {"tuner": "Tuner", "table": "Table"}.get(
             self._view, "Orbit")
+        biss_label = ("Hide BISS Keys: ON (press 0 to peek)"
+                      if getattr(self, "_hide_biss", True)
+                      else "Hide BISS Keys: OFF")
+        alert_label = ("Important Feed Alert: ON"
+                       if _o4t_setting("important_toast", True)
+                       else "Important Feed Alert: OFF")
         menu_list = [
             (skin_label, "skin"),
+            (biss_label, "hide_biss"),
+            (alert_label, "important_toast"),
             ("Contact Us", "contact"),
             ("M3U Manager", "m3u"),
             (fav_label, "fav"),
@@ -1972,6 +1986,16 @@ class Online4TechFeedsList(Screen):
             
             if choice == "skin":
                 self._switch_skin()
+            elif choice == "hide_biss":
+                self._hide_biss = not getattr(self, "_hide_biss", True)
+                self._biss_peek = False
+                _o4t_save_setting("hide_biss", self._hide_biss)
+                self.update_list()
+                self.update_details()
+            elif choice == "important_toast":
+                _o4t_save_setting(
+                    "important_toast",
+                    not _o4t_setting("important_toast", True))
             elif choice == "finder":
                 self.feedscanall()
             elif choice == "clear":
@@ -2304,8 +2328,14 @@ class Online4TechFeedsList(Screen):
                             break
                 except Exception as e:
                     log_debug("newest new feed err: %s" % str(e))
+                _imp_line = ""
+                for _line in lines:
+                    _k = self._feed_key_for_line(_line)
+                    if _k and _k in new_keys and feed_importance(_line)[0]:
+                        _imp_line = _line
+                        break
                 self._notify_new_feeds(len(new_keys), _newest_sat,
-                                       _newest_key)
+                                       _newest_key, _imp_line)
             else:
                 try:
                     self["header_text"].setText("")
@@ -2517,7 +2547,7 @@ class Online4TechFeedsList(Screen):
         self["label_id"].setText(tuner.readable(title) if feed_id else "")
         self["label_tags"].setText("   ".join(tags))
         self["label_datetime"].setText(feed_datetime)
-        tuner.show_keys(self, cw_key)
+        tuner.show_keys(self, "" if self._biss_hidden() else cw_key)
 
     def _switch_skin(self):
         setting = config.plugins.Online4TechFeeds.skin
@@ -2692,13 +2722,19 @@ class Online4TechFeedsList(Screen):
         except Exception as e:
             log_debug("fav filter err: %s" % str(e))
 
-    def _notify_new_feeds(self, count, newest_sat="", newest_key=""):
+    def _notify_new_feeds(self, count, newest_sat="", newest_key="",
+                           important_line=""):
         # v1.0.19: on-screen banner + the top-of-screen popup (3 s,
         # non-blocking). The old MessageBox popup is gone: it was a
         # modal dialog that stole focus and blocked navigation until
         # dismissed — the opposite of a toast.
         try:
-            self["header_text"].setText("%d فيد جديد" % count)
+            if important_line and _o4t_setting("important_toast", True):
+                _imp, _tour, _match = feed_importance(important_line)
+                self["header_text"].setText(
+                    "فيد مهم: %s — %s" % (_tour, _match))
+            else:
+                self["header_text"].setText("%d فيد جديد" % count)
         except Exception:
             pass
         try:
@@ -2895,7 +2931,7 @@ class Online4TechFeedsList(Screen):
             "sat": orbital.strip("()"), "orbit": name,
             "freq": "%s %s" % (feed["freq"], feed["pol"]),
             "kind": "%s  %s" % (feed["sr"], feed["format"]),
-            "biss": "BISS:", "key": table.key_line(feed["cw"]),
+            "biss": "BISS:", "key": mask_cw(feed["cw"], self._biss_hidden()),
             "state": state,
             "time": stamp.strftime("%H:%M") if stamp else "",
         }
@@ -2932,7 +2968,7 @@ class Online4TechFeedsList(Screen):
             self["label_satname"].setText(name)
         self["label_id"].setText(self._feed_type_for_line(line))
         self["label_category"].setText(events.title(info, line))
-        self["label_tags"].setText(table.key_line(cw_key))
+        self["label_tags"].setText(mask_cw(cw_key, self._biss_hidden()))
         self["label_datetime"].setText(feed_datetime)
 
     def update_list(self):
@@ -3096,7 +3132,7 @@ class Online4TechFeedsList(Screen):
         self["label_satellite"].setText("%s  ·  %s  ·  BISS" % (sat_label, kind))
         self._show_orbit_title(feed_id, title)
         self["label_frequency"].setText("%s %s %s" % (freq, pol, sr))
-        self["label_cw"].setText("CW  %s" % cw_key)
+        self["label_cw"].setText("CW  %s" % mask_cw(cw_key, self._biss_hidden()))
         self["label_datetime"].setText(feed_datetime)
 
     def _show_orbit_title(self, feed_id, title):
@@ -3140,6 +3176,15 @@ class Online4TechFeedsList(Screen):
             self._move_chip(1)
         else:
             self._select(self.current_index + 1)
+
+    def _biss_hidden(self):
+        return bool(getattr(self, "_hide_biss", True)
+                    and not getattr(self, "_biss_peek", False))
+
+    def _toggle_biss_peek(self):
+        self._biss_peek = not getattr(self, "_biss_peek", False)
+        self.update_list()
+        self.update_details()
 
     def refresh(self):
         self.download_feeds()
@@ -3728,6 +3773,66 @@ class _O4TToast(Screen):
         self["info"] = Label(info)
 
 
+
+# v1.0.44 (Ahmed 2026-12-15): BISS hidden by default + important-feed
+# alert. Tournament/match come from the aggregator enrichment
+# (feeds.txt field 7 = match, field 8 = tournament, Arabic).
+IMPORTANT_TOURNAMENTS = (
+    "دوري أبطال أوروبا", "الدوري الأوروبي", "دوري المؤتمر",
+    "الدوري الإنجليزي", "الدوري الإسباني", "الدوري الإيطالي",
+    "الدوري الألماني", "الدوري الفرنسي", "الدوري المصري",
+    "دوري روشن", "دوري أبطال أفريقيا", "دوري أبطال آسيا",
+    "كأس العالم", "كأس الكونفدرالية", "الدوري المغربي",
+    "champions league", "premier league", "laliga", "serie a",
+    "bundesliga", "ligue 1", "world cup",
+)
+
+
+def _o4t_setting(name, default=True):
+    try:
+        if favorites is not None:
+            return bool(favorites.load_settings().get(name, default))
+    except Exception:
+        pass
+    return default
+
+
+def _o4t_save_setting(name, value):
+    try:
+        if favorites is not None:
+            cur = favorites.load_settings()
+            cur[name] = bool(value)
+            favorites.save_settings(cur)
+    except Exception:
+        pass
+
+
+def mask_cw(cw, hide):
+    """Display form of a control word: masked dots when hidden.
+    The real key is untouched everywhere else (open/copy/softcam)."""
+    value = (cw or "").replace(" ", "")
+    if not value or set(value) == set("0"):
+        return ""
+    if hide:
+        return "•• •• •• •• •• •• •• ••"
+    return " ".join(value[j:j + 2] for j in range(0, min(len(value), 16), 2))
+
+
+def feed_importance(line):
+    """(is_important, tournament, match) from an enriched feed line."""
+    try:
+        parts = [x.strip() for x in str(line).split("=", 9)]
+        while len(parts) < 8:
+            parts.append("")
+        tournament, match = parts[7], parts[6]
+        low = tournament.lower()
+        important = bool(match) and any(
+            t in low or t in tournament for t in IMPORTANT_TOURNAMENTS)
+        return important, tournament, match
+    except Exception:
+        return False, "", ""
+
+
 def _feed_brief(line):
     """('Eutelsat 7W', '11095 H 30000') from a feed line."""
     try:
@@ -3815,11 +3920,19 @@ class _FeedWatcher(object):
         if not seeded or not new_keys:
             return
         try:
-            enabled = favorites.load_settings().get("newfeed_toast", True)
+            _st = favorites.load_settings()
+            enabled = _st.get("newfeed_toast", True)
+            important_only = _st.get("important_toast", True)
         except Exception:
-            enabled = True
+            enabled, important_only = True, True
         if not enabled or self._busy_screen():
             return
+        if important_only:
+            _imp_keys = [k for k in new_keys
+                         if feed_importance(cur[k])[0]]
+            if not _imp_keys:
+                return
+            new_keys = _imp_keys
         # newest by the feed's own date field, else list order
         def _dt(k):
             p = cur[k].split("=")
@@ -3827,8 +3940,14 @@ class _FeedWatcher(object):
         newest = max(new_keys, key=_dt)
         sat, info = _feed_brief(cur[newest])
         n = len(new_keys)
-        tag = "فيد جديد" if n == 1 else "%d فيد جديد" % n
-        self._show(tag, ("%s   %s" % (sat, info)).strip())
+        _imp, _tour, _match = feed_importance(cur[newest])
+        if _imp:
+            tag = "فيد مهم جديد" if n == 1 else "%d فيد مهم جديد" % n
+            info = "%s — %s   %s" % (_tour, _match, sat)
+        else:
+            tag = "فيد جديد" if n == 1 else "%d فيد جديد" % n
+            info = ("%s   %s" % (sat, info)).strip()
+        self._show(tag, info)
 
     def _busy_screen(self):
         # skip while the receiver is in standby, or while the feed list

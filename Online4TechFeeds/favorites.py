@@ -739,9 +739,13 @@ def load_settings():
         feed_type = data.get("feed_type") or "both"
         if feed_type not in ("both", "4:2:0", "4:2:2"):
             feed_type = "both"
-        return {"fav_sats": fav_sats, "feed_type": feed_type}
+        return {"fav_sats": fav_sats, "feed_type": feed_type,
+                "hide_biss": bool(data.get("hide_biss", True)),
+                "important_toast": bool(data.get("important_toast", True)),
+                "newfeed_toast": bool(data.get("newfeed_toast", True))}
     except Exception:
-        return {"fav_sats": [], "feed_type": "both"}
+        return {"fav_sats": [], "feed_type": "both", "hide_biss": True,
+                "important_toast": True, "newfeed_toast": True}
 
 
 def save_settings(settings):
@@ -754,10 +758,15 @@ def save_settings(settings):
         feed_type = settings.get("feed_type") or "both"
         if feed_type not in ("both", "4:2:0", "4:2:2"):
             feed_type = "both"
+        merged = load_settings()
+        merged.update(settings)
         return _save_json_dict(SETTINGS_FILE, {
             "fav_sats": [_safe_text(s).strip() for s in fav_sats
                          if _safe_text(s).strip()],
             "feed_type": feed_type,
+            "hide_biss": bool(merged.get("hide_biss", True)),
+            "important_toast": bool(merged.get("important_toast", True)),
+            "newfeed_toast": bool(merged.get("newfeed_toast", True)),
         })
     except Exception:
         return False
